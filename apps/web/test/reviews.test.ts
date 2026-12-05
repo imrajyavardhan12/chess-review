@@ -195,6 +195,98 @@ describe('ReviewService', () => {
     expect(count).toBe(at)
   })
 
+  it('never notifies a listener that unsubscribes before open resolves', async () => {
+    const { service } = setup()
+    const id = await service.start(PGN, 'quick')
+    await finish(service, id)
+    let called = 0
+    const off = service.subscribe(id, () => called++)
+    off() // synchronous unsubscribe before open() microtask settles
+    await new Promise((r) => setTimeout(r, 10))
+    expect(called).toBe(0)
+  })
+
+  it('evicts old completed reviews from memory once the cache bound is exceeded', async () => {
+    const { store, make } = setup()
+    let reads = 0
+    const tracked: ReviewStore = {
+      ...store,
+      getReview: async (id) => {
+        reads++
+        return store.getReview(id)
+      },
+    }
+    const service = make(tracked)
+    const ids: string[] = []
+    for (let i = 1; i <= 20; i++) {
+      const pgn = `[White "P${i}"]\n[Black "Q"]\n[Result "*"]\n\n1. e4 e5 *`
+      const id = await service.start(pgn, 'quick')
+      await finish(service, id)
+      ids.push(id)
+    }
+    reads = 0
+    // The earliest completed review should have been evicted from RAM and re-read from storage.
+    expect((await service.open(ids[0]!)).status).toBe('done')
+    expect(reads).toBe(1)
+  })
+
+  it('keeps a recently closed review hot instead of evicting it by original queue order', async () => {
+    const { store, make } = setup()
+    let reads = 0
+    const tracked: ReviewStore = {
+      ...store,
+      getReview: async (id) => {
+        reads++
+        return store.getReview(id)
+      },
+    }
+    const service = make(tracked)
+    const firstId = await service.start('[White "First"]\n[Black "Q"]\n[Result "*"]\n\n1. e4 e5 *', 'quick')
+    // Keep a subscriber attached to the first review while 17 other reviews finish.
+    const keepOpen = service.subscribe(firstId, () => undefined)
+    await finish(service, firstId)
+    const others: string[] = []
+    for (let i = 1; i <= 17; i++) {
+      const id = await service.start(`[White "P${i}"]\n[Black "Q"]\n[Result "*"]\n\n1. e4 e5 *`, 'quick')
+      await finish(service, id)
+      others.push(id)
+    }
+    // Closing the first review now makes it the most recently used; an older untouched review should evict instead.
+    keepOpen()
+    reads = 0
+    expect((await service.open(firstId)).status).toBe('done')
+    expect(reads).toBe(0)
+    expect((await service.open(others[0]!)).status).toBe('done')
+    expect(reads).toBe(1)
+  })
+
+  it('coalesces concurrent open calls for the same stored request without launching twice', async () => {
+    const gate = new Promise<void>(() => undefined)
+    const first = setup({ gate })
+    const id = await first.service.start(PGN, 'quick')
+    const req = (await first.store.getRequest(id))!
+
+    let writes = 0
+    const second = setup()
+    await second.store.putRequest(req)
+    const tracked: ReviewStore = {
+      ...second.store,
+      putReview: async (r) => {
+        writes++
+        return second.store.putReview(r)
+      },
+    }
+    const service = second.make(tracked)
+    // Two concurrent opens before the async IndexedDB read settles must launch only one engine run.
+    const [a, b] = await Promise.all([service.open(id), service.open(id)])
+    expect(a.status).toBe('running')
+    expect(b.status).toBe('running')
+    await finish(service, id)
+    // Allow any duplicate queued run to flush if one was erroneously scheduled.
+    await new Promise((r) => setTimeout(r, 20))
+    expect(writes).toBe(1)
+  })
+
   it('keys a review by its engine, and resumes a request with the engine it asked for', async () => {
     const gate = new Promise<void>(() => undefined)
     const first = setup({ gate })

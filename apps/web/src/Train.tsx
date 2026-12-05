@@ -530,7 +530,7 @@ function PuzzleCard({
               </button>
               <a
                 className="secondary"
-                href={`#/review/${record.gameId}?u=${encodeURIComponent(record.player)}`}
+                href={`#/review/${record.gameId}?u=${encodeURIComponent(record.player)}&ply=${puzzle.moveIndex + 1}`}
               >
                 Open the game
               </a>

@@ -40,6 +40,9 @@ export interface ReviewServiceDeps {
   now?: () => number
 }
 
+/** Maximum number of completed, unobserved reviews kept hot in memory. */
+const MAX_CACHED_REVIEWS = 16
+
 /**
  * Starts, tracks and persists reviews. One analysis runs at a time (the engine pool already uses
  * every core); others wait their turn. Requests are written to storage first, so a reload during
@@ -47,6 +50,7 @@ export interface ReviewServiceDeps {
  */
 export class ReviewService {
   private jobs = new Map<string, Job>()
+  private opening = new Map<string, Promise<JobState>>()
   private queue: Promise<unknown> = Promise.resolve()
   private watchers = new Set<() => void>()
   /** How many reviews have finished in this session; lets lists know when to refresh. */
@@ -105,6 +109,7 @@ export class ReviewService {
       createdAt: (this.deps.now ?? Date.now)(),
     })
     this.track(id, { status: 'done', review })
+    this.evictDone()
   }
 
   /** Reviews that are running or waiting their turn, in queue order. */
@@ -142,12 +147,31 @@ export class ReviewService {
   }
 
   /** Makes sure the review for `id` is running, finished or known to be missing, and returns its state. */
-  async open(id: string): Promise<JobState> {
+  open(id: string): Promise<JobState> {
     const live = this.jobs.get(id)
-    if (live) return live.state
+    if (live) {
+      if (live.state.status === 'done') this.touch(id, live)
+      return Promise.resolve(live.state)
+    }
+    const inflight = this.opening.get(id)
+    if (inflight) return inflight
+    const pending = this.openFromStore(id).finally(() => this.opening.delete(id))
+    this.opening.set(id, pending)
+    return pending
+  }
+
+  private async openFromStore(id: string): Promise<JobState> {
     const stored = await this.deps.store.getReview(id)
-    if (stored) return this.track(id, { status: 'done', review: stored.review }).state
+    const afterReview = this.jobs.get(id)
+    if (afterReview) return afterReview.state
+    if (stored) {
+      const state = this.track(id, { status: 'done', review: stored.review }).state
+      this.evictDone()
+      return state
+    }
     const request = await this.deps.store.getRequest(id)
+    const afterRequest = this.jobs.get(id)
+    if (afterRequest) return afterRequest.state
     if (request) {
       // Requests from before engines were selectable used the default build.
       this.launch(id, request.pgn, request.preset, request.engine ?? this.deps.engineId)
@@ -158,7 +182,9 @@ export class ReviewService {
 
   /** Current state, then every change. Returns an unsubscribe function. */
   subscribe(id: string, listener: (s: JobState) => void): () => void {
+    let active = true
     void this.open(id).then((state) => {
+      if (!active) return
       const job = this.jobs.get(id)
       if (job) {
         job.listeners.add(listener)
@@ -167,7 +193,15 @@ export class ReviewService {
         listener(state)
       }
     })
-    return () => this.jobs.get(id)?.listeners.delete(listener)
+    return () => {
+      active = false
+      const job = this.jobs.get(id)
+      job?.listeners.delete(listener)
+      if (job && job.state.status === 'done' && job.listeners.size === 0) {
+        this.touch(id, job)
+        this.evictDone()
+      }
+    }
   }
 
   cancel(id: string): void {
@@ -187,9 +221,34 @@ export class ReviewService {
     const job = this.jobs.get(id)
     if (!job) return
     job.state = state
-    if (state.status === 'done') this.completed++
+    if (state.status === 'done') {
+      this.completed++
+      this.touch(id, job)
+    }
     for (const l of [...job.listeners]) l(state)
     for (const w of [...this.watchers]) w()
+    if (state.status === 'done' && job.listeners.size === 0) this.evictDone()
+  }
+
+  /** Moves `id` to the most-recent position in `jobs` for LRU eviction. */
+  private touch(id: string, job: Job): void {
+    this.jobs.delete(id)
+    this.jobs.set(id, job)
+  }
+
+  private evictDone(): void {
+    let cached = 0
+    for (const job of this.jobs.values()) {
+      if (job.state.status === 'done' && job.listeners.size === 0) cached++
+    }
+    if (cached <= MAX_CACHED_REVIEWS) return
+    for (const [id, job] of this.jobs) {
+      if (cached <= MAX_CACHED_REVIEWS) break
+      if (job.state.status === 'done' && job.listeners.size === 0) {
+        this.jobs.delete(id)
+        cached--
+      }
+    }
   }
 
   private launch(id: string, pgn: string, preset: PresetName, engineId: string): void {

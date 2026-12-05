@@ -202,9 +202,9 @@ describe('UciEngine', () => {
 
   it('fails the handshake cleanly and terminates the transport', async () => {
     const t = new FakeTransport(() => undefined)
-    await expect(UciEngine.start(t, { searchTimeoutMs: 30 })).rejects.toBeInstanceOf(EngineError)
+    await expect(UciEngine.start(t, { handshakeTimeoutMs: 30 })).rejects.toBeInstanceOf(EngineError)
     expect(t.terminated).toBe(true)
-  }, 25_000)
+  })
 
   it('rejects in-flight and later searches when the transport dies', async () => {
     const t = new FakeTransport((cmd, reply) => {

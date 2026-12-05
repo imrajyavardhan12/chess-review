@@ -152,10 +152,23 @@ export async function importJson(text: string): Promise<{ id: string; pgn: strin
     fail('its evaluations are malformed')
   if (!Array.isArray(r.winSeries) || r.winSeries.length !== n + 1 || !r.winSeries.every(isNum))
     fail('its win chances are malformed')
+  if (
+    !Array.isArray(r.lines) ||
+    r.lines.length !== n + 1 ||
+    !r.lines.every((pv) => Array.isArray(pv) && pv.every(isStr))
+  )
+    fail('its lines are malformed')
   if (!Array.isArray(moves) || moves.length !== n) fail('its moves do not match its PGN')
   ;(moves as unknown[]).forEach((m, i) => {
     const g = game.moves[i]!
-    if (!isObj(m) || m.uci !== g.uci || m.san !== g.san || m.ply !== g.ply)
+    if (
+      !isObj(m) ||
+      m.uci !== g.uci ||
+      m.san !== g.san ||
+      m.ply !== g.ply ||
+      m.color !== g.color ||
+      m.number !== g.number
+    )
       fail(`move ${i + 1} does not match its PGN`)
     const mv = m as Record<string, unknown>
     if (!LABELS.includes(mv.label as Label) || !PHASES.includes(mv.phase as (typeof PHASES)[number]))
@@ -163,12 +176,30 @@ export async function importJson(text: string): Promise<{ id: string; pgn: strin
     for (const k of ['winBefore', 'winAfter', 'loss', 'cpLoss', 'accuracy'] as const)
       if (!isNum(mv[k])) fail(`move ${i + 1} is malformed`)
     if (!isStr(mv.bestSan) || !isStr(mv.bestUci)) fail(`move ${i + 1} is malformed`)
+    if (mv.gap !== null && !isNum(mv.gap)) fail(`move ${i + 1} is malformed`)
+    if (mv.clockMs !== null && (!isNum(mv.clockMs) || mv.clockMs < 0)) fail(`move ${i + 1} is malformed`)
   })
   for (const k of ['accuracy', 'acpl', 'ratingEstimate'] as const) {
     const v = r[k]
     if (!isObj(v) || !isNum(v.white) || !isNum(v.black)) fail(`its ${k} is malformed`)
   }
-  if (!isObj(r.counts) || !isObj(r.phases)) fail('its totals are malformed')
+  const counts = r.counts
+  const phases = r.phases
+  const isCountsSide = (v: unknown) =>
+    isObj(v) &&
+    Object.entries(v).every(
+      ([k, n]) => LABELS.includes(k as Label) && Number.isInteger(n) && (n as number) >= 0,
+    )
+  const isPhasesSide = (v: unknown) => isObj(v) && PHASES.every((p) => v[p] === null || isNum(v[p]))
+  if (
+    !isObj(counts) ||
+    !isCountsSide(counts.white) ||
+    !isCountsSide(counts.black) ||
+    !isObj(phases) ||
+    !isPhasesSide(phases.white) ||
+    !isPhasesSide(phases.black)
+  )
+    fail('its totals are malformed')
   const review = r as unknown as Review
   const id = await reviewKey(pgn, review.settings)
   if (f.id !== id) fail('its id does not match its game and settings')

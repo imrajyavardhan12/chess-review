@@ -118,5 +118,22 @@ describe('JSON export and import', () => {
     await expect(tamper((f) => (f.review.fens = []))).rejects.toThrow(/positions do not match/)
     await expect(tamper((f) => (f.id = 'deadbeefdeadbeef'))).rejects.toThrow(/id does not match/)
     await expect(tamper((f) => (f.review.white = 42))).rejects.toBeInstanceOf(ReviewFileError)
+    await expect(tamper((f) => delete f.review.lines)).rejects.toThrow(/lines are malformed/)
+    await expect(tamper((f) => (f.review.lines = []))).rejects.toThrow(/lines are malformed/)
+    await expect(tamper((f) => ((f.review.lines as unknown[])[0] = [123]))).rejects.toThrow(
+      /lines are malformed/,
+    )
+    await expect(tamper((f) => (f.review.counts = {}))).rejects.toThrow(/totals are malformed/)
+    await expect(
+      tamper((f) => ((f.review.counts as { white: Record<string, unknown> }).white.Best = -1)),
+    ).rejects.toThrow(/totals are malformed/)
+    await expect(
+      tamper((f) => ((f.review.counts as { white: Record<string, unknown> }).white.Best = 1.5)),
+    ).rejects.toThrow(/totals are malformed/)
+    await expect(tamper((f) => (f.review.phases = { white: null, black: {} }))).rejects.toThrow(
+      /totals are malformed/,
+    )
+    await expect(tamper((f) => (f.review.moves[0]!.clockMs = '1:00'))).rejects.toThrow(/malformed/)
+    await expect(tamper((f) => (f.review.moves[0]!.clockMs = -5))).rejects.toThrow(/malformed/)
   })
 })

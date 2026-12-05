@@ -13,7 +13,7 @@ import {
   type Review,
   type Side,
 } from '@chessreview/core'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Chessboard } from 'react-chessboard'
 import { EvalGraph } from './EvalGraph'
 import { explore, fenOf, lineMoves, play, stepTo, targets, type Exploration } from './explore'
@@ -28,9 +28,20 @@ import { overlayFor } from './tactics'
 import { describePosition } from './describe'
 import { formatRemaining } from './services/eta'
 
-export function ReviewPage({ id, me }: { id: string; me: string | null }) {
+export function ReviewPage({
+  id,
+  me,
+  initialPly = 0,
+}: {
+  id: string
+  me: string | null
+  initialPly?: number
+}) {
   const state = useReviewState(id)
-  if (state?.status === 'done') return <ReviewView id={id} review={state.review} me={me} />
+  if (state?.status === 'done')
+    return (
+      <ReviewView key={`${id}|${initialPly}`} id={id} review={state.review} me={me} initialPly={initialPly} />
+    )
 
   return (
     <>
@@ -81,7 +92,17 @@ export function ReviewPage({ id, me }: { id: string; me: string | null }) {
 // Where the explored line goes next.
 const LINE_ARROW = 'rgba(76,127,214,0.8)'
 
-function ReviewView({ id, review, me }: { id: string; review: Review; me: string | null }) {
+function ReviewView({
+  id,
+  review,
+  me,
+  initialPly,
+}: {
+  id: string
+  review: Review
+  me: string | null
+  initialPly: number
+}) {
   const mySide: Side | null = !me
     ? null
     : review.white.toLowerCase() === me.toLowerCase()
@@ -90,7 +111,8 @@ function ReviewView({ id, review, me }: { id: string; review: Review; me: string
         ? 'black'
         : null
 
-  const [ply, setPly] = useState(0)
+  const n = review.fens.length - 1
+  const [ply, setPly] = useState(() => Math.max(0, Math.min(n, initialPly)))
   const [flipped, setFlipped] = useState(mySide === 'black')
   const [showBest, setShowBest] = useState(false)
   const [tab, setTab] = useState<'moves' | 'report'>('moves')
@@ -100,7 +122,6 @@ function ReviewView({ id, review, me }: { id: string; review: Review; me: string
   const [picked, setPicked] = useState<string | null>(null)
   const sq = BOARDS[usePrefs().board]
   const orientation = flipped ? 'black' : 'white'
-  const n = review.fens.length - 1
 
   const goto = (p: number) => {
     setPly(Math.max(0, Math.min(n, p)))
@@ -145,37 +166,38 @@ function ReviewView({ id, review, me }: { id: string; review: Review; me: string
     document.title = `${review.white} vs ${review.black} · chessreview`
   }, [review])
 
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return
-      const t = e.target as HTMLElement
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
-      const keys: Record<string, () => void> = exploring
-        ? {
-            ArrowLeft: () => setExploring(stepTo(exploring, exploring.at - 1)),
-            ArrowRight: () => setExploring(stepTo(exploring, exploring.at + 1)),
-            Home: () => setExploring(stepTo(exploring, 0)),
-            End: () => setExploring(stepTo(exploring, exploring.moves.length)),
-            Escape: () => setExploring(null),
-            f: () => setFlipped((v) => !v),
-          }
-        : {
-            ArrowLeft: () => goto(ply - 1),
-            ArrowRight: () => goto(ply + 1),
-            Home: () => goto(0),
-            End: () => goto(n),
-            f: () => setFlipped((v) => !v),
-            b: () => setShowBest((v) => !v),
-          }
-      const run = keys[e.key]
-      if (run) {
-        e.preventDefault()
-        run()
-      }
+  const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const t = e.target as HTMLElement
+    if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
+    const keys: Record<string, () => void> = exploring
+      ? {
+          ArrowLeft: () => setExploring(stepTo(exploring, exploring.at - 1)),
+          ArrowRight: () => setExploring(stepTo(exploring, exploring.at + 1)),
+          Home: () => setExploring(stepTo(exploring, 0)),
+          End: () => setExploring(stepTo(exploring, exploring.moves.length)),
+          Escape: () => setExploring(null),
+          f: () => setFlipped((v) => !v),
+        }
+      : {
+          ArrowLeft: () => goto(ply - 1),
+          ArrowRight: () => goto(ply + 1),
+          Home: () => goto(0),
+          End: () => goto(n),
+          f: () => setFlipped((v) => !v),
+          b: () => setShowBest((v) => !v),
+        }
+    const run = keys[e.key]
+    if (run) {
+      e.preventDefault()
+      run()
     }
-    addEventListener('keydown', on)
-    return () => removeEventListener('keydown', on)
   })
+
+  useEffect(() => {
+    addEventListener('keydown', onKeyDown)
+    return () => removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const moveArrows =
     bestShown && move

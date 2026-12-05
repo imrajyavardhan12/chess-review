@@ -14,6 +14,8 @@ export class EngineError extends Error {
 export interface UciOptions {
   threads?: number
   hashMb?: number
+  /** Give up on the initial UCI handshake after this long. */
+  handshakeTimeoutMs?: number
   /** Give up on a single search after this long. A wedged engine would otherwise hang a review forever. */
   searchTimeoutMs?: number
 }
@@ -79,6 +81,7 @@ export class UciEngine implements Engine {
 
   static async start(transport: Transport, opts: UciOptions = {}): Promise<UciEngine> {
     const engine = new UciEngine(transport, opts)
+    const handshakeMs = opts.handshakeTimeoutMs ?? 20_000
     try {
       transport.send('uci')
       const advertised = new Set<string>()
@@ -88,7 +91,7 @@ export class UciEngine implements Engine {
           if (m) advertised.add(m[1]!)
           return l === 'uciok'
         },
-        20_000,
+        handshakeMs,
         'the engine did not answer the UCI handshake',
       )
       // Analysis, not play: python-chess does the same, and it keeps both implementations identical.
@@ -96,7 +99,7 @@ export class UciEngine implements Engine {
       transport.send(`setoption name Threads value ${opts.threads ?? 1}`)
       transport.send(`setoption name Hash value ${opts.hashMb ?? 16}`)
       transport.send('isready')
-      await engine.waitFor((l) => l === 'readyok', 20_000, 'the engine did not become ready')
+      await engine.waitFor((l) => l === 'readyok', handshakeMs, 'the engine did not become ready')
     } catch (e) {
       transport.terminate()
       throw e
