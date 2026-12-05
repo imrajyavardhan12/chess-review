@@ -101,14 +101,23 @@ interface Query {
   refresh?: number
 }
 
+interface RemoteGamesData {
+  key: string
+  user: string
+  months: string[]
+  month: string | null
+  games: RemoteGame[]
+}
+
 interface GamesData {
+  key: string
   user: string
   months: string[]
   month: string | null
   rows: Row[]
 }
 
-async function loadGames(q: Query, preset: PresetName, engineId: string): Promise<GamesData> {
+async function fetchRemoteGames(q: Query, key: string): Promise<RemoteGamesData> {
   let months: string[] = []
   let month: string | null = null
   let games: RemoteGame[]
@@ -119,11 +128,19 @@ async function loadGames(q: Query, preset: PresetName, engineId: string): Promis
     month = q.month ?? months[0] ?? null
     games = month ? await fetchMonth(q.user, month) : []
   }
+  return { key, user: q.user, months, month, games }
+}
+
+async function attachSummaries(
+  remote: RemoteGamesData,
+  preset: PresetName,
+  engineId: string,
+): Promise<GamesData> {
   const service = await getReviewService()
-  const ids = await Promise.all(games.map((g) => service.idFor(g.pgn, preset, engineId)))
+  const ids = await Promise.all(remote.games.map((g) => service.idFor(g.pgn, preset, engineId)))
   const summaries = await service.summaries(ids)
-  const rows = games.map((game, i) => ({ game, id: ids[i]!, summary: summaries.get(ids[i]!) ?? null }))
-  return { user: q.user, months, month, rows }
+  const rows = remote.games.map((game, i) => ({ game, id: ids[i]!, summary: summaries.get(ids[i]!) ?? null }))
+  return { key: remote.key, user: remote.user, months: remote.months, month: remote.month, rows }
 }
 
 const dayKey = (sec: number) => {
@@ -269,17 +286,20 @@ export function Home() {
   const [showAll, setShowAll] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
 
-  // Re-runs when the source, user, month, preset or engine changes (the preset and engine decide which
-  // games count as reviewed), and when a review finishes, so finished games show as reviewed.
+  // Remote fetch only re-runs when the query changes (not when local reviews finish or presets change).
+  const remoteKey = query
+    ? `${query.source}|${query.user}|${query.month ?? ''}|${query.count ?? ''}|${query.refresh ?? ''}`
+    : null
+  const remote = useAsync(remoteKey, () => fetchRemoteGames(query!, remoteKey!))
+  // Local summary lookup re-runs cheaply from IndexedDB when remote data arrives, or preset/engine/queue change.
   const games = useAsync(
-    query
-      ? `${query.source}|${query.user}|${query.month ?? ''}|${query.count ?? ''}|${query.refresh ?? ''}|${preset}|${engineId}|${queue.completed}`
-      : null,
-    () => loadGames(query!, preset, engineId),
+    remote.value ? `${remote.value.key}|${preset}|${engineId}|${queue.completed}` : null,
+    () => attachSummaries(remote.value!, preset, engineId),
   )
   const data = games.value
-  const busy = games.loading || opening
-  const error = games.error ? messageOf(games.error) : openError
+  const syncingNewRemote = !!remote.value && data?.key !== remote.value.key
+  const busy = remote.loading || syncingNewRemote || opening
+  const error = remote.error ? messageOf(remote.error) : games.error ? messageOf(games.error) : openError
   const loaded = data?.user ?? ''
   const months = data?.months ?? []
   const month = data?.month ?? null

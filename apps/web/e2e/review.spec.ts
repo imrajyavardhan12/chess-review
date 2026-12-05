@@ -105,6 +105,15 @@ test('explains a blunder with the tactic behind it, the best line, and the squar
   // The mating move is drawn on the position it starts from, with the squares involved ringed.
   await expect(page.locator('[data-ring]')).not.toHaveCount(0)
 
+  // Deep-linking with ?ply=<n> opens directly on that move, and invalid/out-of-range values clamp safely.
+  const reviewHash = await page.evaluate(() => location.hash.split('?')[0]!)
+  await page.goto(`/${reviewHash}?ply=10`)
+  await expect(comment).toContainText('Blunder. Allows a forced mate in 2, starting with Bxf7+.')
+  await page.goto(`/${reviewHash}?ply=999`)
+  await expect(comment).toContainText('Nd5#')
+  await page.goto(`/${reviewHash}?ply=nope`)
+  await expect(comment.locator('h2')).toHaveText('Start of the game')
+
   expect(problems).toEqual([])
 })
 

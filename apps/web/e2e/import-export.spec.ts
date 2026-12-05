@@ -17,8 +17,9 @@ function watchForProblems(page: Page) {
 }
 
 /** Lichess's games export, as ndjson; the real API sends Access-Control-Allow-Origin: *. */
-async function mockLichess(page: Page) {
+async function mockLichess(page: Page, onRequest?: () => void) {
   await page.route('https://lichess.org/api/games/user/**', (route) => {
+    onRequest?.()
     const game = (id: string, pgn: string, lastMoveAt: number, winner: string) => ({
       id,
       variant: 'standard',
@@ -50,19 +51,23 @@ async function mockLichess(page: Page) {
 
 test('lists Lichess games and reviews them all in a queue that survives a reload', async ({ page }) => {
   const problems = watchForProblems(page)
-  await mockLichess(page)
+  let requests = 0
+  await mockLichess(page, () => requests++)
   await page.goto('/')
   await page.getByLabel('Lichess').check()
   await page.getByLabel('Lichess username').fill('Legal')
   await page.getByRole('button', { name: 'Load games' }).click()
   await expect(page.locator('.gamerow')).toHaveCount(2)
   await expect(page.locator('.gamerow').first()).toContainText('Won')
+  expect(requests).toBe(1)
 
   await page.getByRole('button', { name: 'Review all 2 new games' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Reviewing' })).toBeVisible()
   await page.reload() // mid-batch: the queue picks up where it was
   await expect(page.locator('.gamerow .g-action')).toHaveText(['Open', 'Open'], { timeout: 90_000 })
   await expect(page.locator('.queuebar')).toHaveCount(0)
+  // Completing each review updates summaries from IndexedDB without re-fetching Lichess (1 initial + 1 reload).
+  expect(requests).toBe(2)
   expect(problems).toEqual([])
 })
 

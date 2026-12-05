@@ -79,7 +79,7 @@ only for a new store or index, and add an upgrade test from the previous version
   origin, add exactly that origin and an e2e test that exercises it.
 - New dependencies without a reason. Say in the pull request, in one line, why each is worth it.
 - Gradients, card grids, entrance animations, or a second border radius. The design is a cool paper
-  palette with Bricolage Grotesque and Geist; spend boldness in one place per screen.
+  palette with Schibsted Grotesk and JetBrains Mono; spend boldness in one place per screen.
 
 ## Code style
 

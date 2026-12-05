@@ -8,41 +8,18 @@ versions are the root `package.json` version. A change to the review rules also 
 
 Proposed in open pull requests; each entry moves here when it is merged.
 
+## 0.3.0 - 2026-12-06
+
 ### Added
 
+- Deep-linking directly to a move in a review (`#/review/<id>?ply=<n>`), used by Train's "Open the game"
+  link so it lands straight on the mistake.
 - Practise a tactic from Insights: each tactic in "What your errors had in common" links to Train, which then
   asks only the puzzles of that tactic, on the side you were on (allowed or missed), for that player, and says
   when there are none. Puzzles made earlier get their side from their game's review the next time Train opens;
   one whose game is no longer stored stays out of the side-specific focus until it is reviewed again.
 - Train shows how far today's set is ("3 of 8 today"): puzzles answered since midnight against what is still
   to ask, up to a soft goal of 10. The design is recorded in [ADR 0010](docs/adr/0010-train-puzzles.md).
-
-### Changed
-
-- A new look, "Scorebook" ([ADR 0009](docs/adr/0009-scorebook-redesign.md)): hairline rules instead of cards,
-  monospace numbers, heavier headlines, a full-width trace on the home page and under every review, and a
-  near-black green dark theme. The game list gets filters (all, reviewed, not reviewed, wins, losses) and a
-  yellow "Review all" action, Train shows where in your game each puzzle came from, and the settings panel
-  has a header and a close button. A new board colour, Sage, is the default; Slate, Green and Brown remain.
-- The stylesheet budget moves from 8 to 9 KB gzipped (the redesign is 8.2 KB).
-- A redesigned interface ([ADR 0008](docs/adr/0008-visual-design-system.md)): a home page led by a real
-  win-chance trace, a shared header, one settings panel (theme, analysis depth, engine, board colours) in place
-  of three selects, a game list grouped by day with result pills and accuracy bars, a review panel where the
-  explanation comes first and the move you are on is highlighted in yellow, clocks on the player tags, an
-  insights dashboard with headline figures and stacked error bars, and a dark theme defined once with
-  `light-dark()`.
-- The move list scrolls itself instead of scrolling the whole page.
-- `pnpm screenshots` regenerates the README pictures from the real app.
-
-### Fixed
-
-- A name clash between `Insights.tsx` and `insights.ts` that broke the build on macOS and Windows; CI now
-  fails on any two files that differ only by case.
-- Pressing Load games again now fetches the latest games (it used to do nothing for the same user, and the
-  browser could serve a minute-old list).
-
-### Added
-
 - Tactic explanations: each mistake, miss, great and brilliant move says why, from the engine's own
   line (forks, pins, skewers, discovered attacks, hanging and trapped pieces, overloaded defenders,
   back-rank mates). Reviews store the engine's principal variation, so `ANALYSIS_VERSION` 3 → 4
@@ -67,10 +44,39 @@ Proposed in open pull requests; each entry moves here when it is merged.
 
 ### Changed
 
+- A new look, "Scorebook" ([ADR 0009](docs/adr/0009-scorebook-redesign.md)): hairline rules instead of cards,
+  monospace numbers, heavier headlines, a full-width trace on the home page and under every review, and a
+  near-black green dark theme. The game list gets filters (all, reviewed, not reviewed, wins, losses) and a
+  yellow "Review all" action, Train shows where in your game each puzzle came from, and the settings panel
+  has a header and a close button. A new board colour, Sage, is the default; Slate, Green and Brown remain.
+- The stylesheet budget moves from 8 to 9 KB gzipped (the redesign is 8.2 KB).
+- A redesigned interface ([ADR 0008](docs/adr/0008-visual-design-system.md)): a home page led by a real
+  win-chance trace, a shared header, one settings panel (theme, analysis depth, engine, board colours) in place
+  of three selects, a game list grouped by day with result pills and accuracy bars, a review panel where the
+  explanation comes first and the move you are on is highlighted in yellow, clocks on the player tags, an
+  insights dashboard with headline figures and stacked error bars, and a dark theme defined once with
+  `light-dark()`.
+- The move list scrolls itself instead of scrolling the whole page.
+- `pnpm screenshots` regenerates the README pictures from the real app.
 - A recapture is no longer labelled Great (it is Best): half of all Great moves were simply taking
   back a piece. `ANALYSIS_VERSION` 4 → 5 re-analyses stored games. See `docs/label-audit.md`.
 - npm → pnpm workspaces.
 - CI runs on `ubuntu-24.04` with current major versions of its actions.
+
+### Fixed
+
+- Completing batch reviews or changing analysis settings no longer re-fetches chess.com or Lichess over the
+  network; local review summaries refresh from IndexedDB only.
+- Hardened `importJson` validation for untrusted review files (`lines`, `counts`, `phases`, and per-move
+  fields).
+- Fixed an async unsubscribe race in `ReviewService.subscribe` and bounded in-memory completed review
+  caching to 16 entries (LRU).
+- Bound the Review keyboard shortcut listener once per mount via `useEffectEvent` instead of re-binding on
+  every render.
+- A name clash between `Insights.tsx` and `insights.ts` that broke the build on macOS and Windows; CI now
+  fails on any two files that differ only by case.
+- Pressing Load games again now fetches the latest games (it used to do nothing for the same user, and the
+  browser could serve a minute-old list).
 
 ## 0.2.0 - 2026-10-05
 

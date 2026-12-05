@@ -92,7 +92,7 @@ test('asks a puzzle, takes a typed answer, and counts only the first try', async
   await expect(page.locator('.train-line')).toContainText('4. Qxf7#')
   await expect(page.getByRole('link', { name: 'Open the game' })).toHaveAttribute(
     'href',
-    '#/review/game?u=morphy',
+    '#/review/game?u=morphy&ply=7',
   )
 
   // The first answer was wrong, so the puzzle does not count as solved first try.
