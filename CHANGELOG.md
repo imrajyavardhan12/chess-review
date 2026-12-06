@@ -10,6 +10,10 @@ Proposed in open pull requests; each entry moves here when it is merged.
 
 ### Added
 
+- Opening repertoire view & interactive Insights filters: filter Insights by colour (`As White` / `As Black`),
+  time control, and date range (`All time` / `Last 30 days` / `Last 90 days`), and inspect your opening
+  repertoire split by colour with average book-exit move, out-of-book win chance, and direct move deep-links
+  (`#/review/<id>?u=<player>&ply=<n>`) into each opening's costliest mistake.
 - Serverless share links (`#/share/<token>[?ply=<n>]`): copy a link from any review's Report tab to share
   the complete review (including move labels, tactic lines, clocks, and optional move deep-link) compressed
   in the URL fragment with `deflate-raw` (~1.4 KB for a typical 40-move game). Opens instantaneously on any

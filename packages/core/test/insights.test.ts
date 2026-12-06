@@ -3,6 +3,7 @@ import {
   buildReview,
   chronological,
   emptyBook,
+  filterFacts,
   gameFacts,
   insights,
   isoDate,
@@ -178,6 +179,116 @@ describe('players in the stored reviews', () => {
       { name: 'Ann', games: 3 },
       { name: 'Bob', games: 2 },
       { name: 'Cy', games: 1 },
+    ])
+  })
+})
+
+describe('filtering and opening repertoire', () => {
+  const now = Date.parse('2026-10-15T12:00:00Z')
+  const r1 = review('Ann', 'Bob', '1-0', '2026.10.10', '180', {
+    accuracy: [92, 60],
+    labels: ['Book', 'Book', 'Book', 'Book', 'Mistake', 'Best'],
+    opening: 'Ruy Lopez: Morphy Defense',
+  })
+  r1.moves[4] = { ...r1.moves[4]!, loss: 18, winAfter: 62 }
+  const r2 = review('Bob', 'Ann', '0-1', '2026.08.20', '600', {
+    accuracy: [65, 85],
+    labels: ['Book', 'Book', 'Best', 'Blunder', 'Best', 'Best'],
+    opening: 'Sicilian Defense: Najdorf',
+  })
+  r2.moves[2] = { ...r2.moves[2]!, winAfter: 44 } // White left book on move 2 with 44% -> Black (Ann) held 56%
+  r2.moves[3] = { ...r2.moves[3]!, loss: 28 }
+  const r3 = review('Ann', 'Cy', '0-1', '2026.01.05', '600', {
+    accuracy: [70, 88],
+    labels: ['Book', 'Book', 'Book', 'Best', 'Best', 'Best'],
+    opening: 'Ruy Lopez: Berlin Defense',
+  })
+  r3.moves[3] = { ...r3.moves[3]!, winAfter: 55 } // Black left book with 55% -> White (Ann) held 45%
+
+  const facts = [
+    gameFacts('g1', r1, 'Ann', 1)!,
+    gameFacts('g2', r2, 'Ann', 2)!,
+    gameFacts('g3', r3, 'Ann', 3)!,
+  ]
+
+  it('filters facts by colour, time control, and date range', () => {
+    expect(filterFacts(facts, { side: 'white' }, now).map((g) => g.id)).toEqual(['g1', 'g3'])
+    expect(filterFacts(facts, { side: 'black' }, now).map((g) => g.id)).toEqual(['g2'])
+    expect(filterFacts(facts, { timeClass: 'rapid' }, now).map((g) => g.id)).toEqual(['g2', 'g3'])
+    expect(filterFacts(facts, { range: '30d' }, now).map((g) => g.id)).toEqual(['g1'])
+    expect(filterFacts(facts, { range: '90d' }, now).map((g) => g.id)).toEqual(['g1', 'g2'])
+    expect(filterFacts(facts, { side: 'white', timeClass: 'rapid', range: '30d' }, now)).toEqual([])
+  })
+
+  it('splits opening repertoire by colour with book-exit depth, out-of-book win chance, and worst mistake', () => {
+    const x = insights(facts)
+    expect(x.repertoire.white).toEqual([
+      {
+        opening: 'Ruy Lopez',
+        eco: 'C70',
+        side: 'white',
+        games: 2,
+        wins: 1,
+        draws: 0,
+        losses: 1,
+        score: 50,
+        accuracy: 81,
+        avgBookMove: 2.5, // move 3 in g1 (5th ply: 3.Bb5) and move 2 in g3 (4th ply: 2...Nc6)
+        leftFirstPct: 50, // Ann left first in g1, opponent left first in g3
+        outOfBookWin: 53.5, // mean(62, 45)
+        worstError: { gameId: 'g1', ply: 5, san: 'Bb5', loss: 18, opponent: 'Bob' },
+        latestGameId: 'g1',
+      },
+    ])
+    expect(x.repertoire.black).toEqual([
+      {
+        opening: 'Sicilian Defense',
+        eco: 'C70',
+        side: 'black',
+        games: 1,
+        wins: 1,
+        draws: 0,
+        losses: 0,
+        score: 100,
+        accuracy: 85,
+        avgBookMove: 2, // 2.Nf3 was first non-book move
+        leftFirstPct: 0, // White left book first
+        outOfBookWin: 56,
+        worstError: { gameId: 'g2', ply: 4, san: 'Nc6', loss: 28, opponent: 'Bob' },
+        latestGameId: 'g2',
+      },
+    ])
+  })
+
+  it('handles games without book exits, without opening mistakes, and undated games in date filters', () => {
+    const noBook = review('Ann', 'Dan', '1-0', '????.??.??', '180', {
+      labels: ['Best', 'Best', 'Best', 'Best', 'Best', 'Best'],
+      opening: 'Van Geet Opening',
+    })
+    const allBook = review('Ann', 'Eve', '1/2-1/2', '????.??.??', '180', {
+      labels: ['Book', 'Book', 'Book', 'Book', 'Book', 'Book'],
+      opening: 'Berlin Draw',
+    })
+    const recentTs = Date.parse('2026-10-10T12:00:00Z')
+    const oldTs = Date.parse('2026-01-01T12:00:00Z')
+    const fNoBook = gameFacts('nb', noBook, 'Ann', recentTs)!
+    const fAllBook = gameFacts('ab', allBook, 'Ann', oldTs)!
+
+    expect(fNoBook.bookExit).toBeNull()
+    expect(fNoBook.worstOpeningError).toBeNull()
+    expect(fAllBook.bookExit).toBeNull()
+    expect(filterFacts([fNoBook, fAllBook], { range: '30d' }, now).map((g) => g.id)).toEqual(['nb'])
+
+    const x = insights([fNoBook, fAllBook])
+    expect(x.repertoire.white).toMatchObject([
+      { opening: 'Berlin Draw', avgBookMove: null, leftFirstPct: null, outOfBookWin: null, worstError: null },
+      {
+        opening: 'Van Geet Opening',
+        avgBookMove: null,
+        leftFirstPct: null,
+        outOfBookWin: null,
+        worstError: null,
+      },
     ])
   })
 })

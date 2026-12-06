@@ -22,6 +22,27 @@ export interface TacticTag {
   perspective: 'allowed' | 'missed' | 'played'
 }
 
+/** Where a game first left known opening book theory, seen from the player's side. */
+export interface BookExit {
+  /** 1-based ply of the first non-Book move. */
+  ply: number
+  /** Fullmove number (e.g. 5 for 5.d4 or 5…Nf6). */
+  moveNumber: number
+  /** SAN of the move that left book theory. */
+  san: string
+  /** Whether the player or the opponent deviated from book theory first. */
+  by: 'me' | 'opponent'
+  /** Player's win chance (%) immediately after that move. */
+  winAfter: number
+}
+
+/** The player's single costliest opening mistake in a game, for jumping straight to it. */
+export interface OpeningError {
+  ply: number
+  san: string
+  loss: number
+}
+
 /** What one game contributes, from the player's side. */
 export interface GameFacts {
   id: string
@@ -40,6 +61,10 @@ export interface GameFacts {
   phases: Record<Phase, { moves: number; counts: Counts }>
   /** Tags of the player's mistakes, misses and blunders that have one. */
   tactics: TacticTag[]
+  /** First non-Book move after at least one Book move; null if the game had no book moves or stayed in book to the end. */
+  bookExit: BookExit | null
+  /** Costliest Mistake/Miss/Blunder the player made in the opening phase, if any. */
+  worstOpeningError: OpeningError | null
 }
 
 /** The class of a PGN TimeControl, by the usual rule: base time plus 40 increments. */
@@ -94,6 +119,7 @@ export function gameFacts(
           : null
   const phases = Object.fromEntries(PHASES.map((p) => [p, { moves: 0, counts: {} }])) as GameFacts['phases']
   const tactics: TacticTag[] = []
+  let worstOpeningError: OpeningError | null = null
   review.moves.forEach((m, i) => {
     if (m.color !== color) return
     const ph = phases[m.phase]
@@ -102,8 +128,26 @@ export function gameFacts(
     if (m.label === 'Mistake' || m.label === 'Blunder' || m.label === 'Miss') {
       const tag = tagOf(i)
       if (tag) tactics.push(tag)
+      if (m.phase === 'opening' && (!worstOpeningError || m.loss > worstOpeningError.loss)) {
+        worstOpeningError = { ply: m.ply, san: m.san, loss: m.loss }
+      }
     }
   })
+
+  // Book exit: walk contiguous opening Book moves from move 1; the first move after them is where theory ended.
+  let bookPlies = 0
+  while (bookPlies < review.moves.length && review.moves[bookPlies]!.label === 'Book') bookPlies++
+  const exitMove = bookPlies > 0 ? review.moves[bookPlies] : undefined
+  const bookExit: BookExit | null = exitMove
+    ? {
+        ply: exitMove.ply,
+        moveNumber: exitMove.number,
+        san: exitMove.san,
+        by: exitMove.color === color ? 'me' : 'opponent',
+        winAfter: exitMove.color === color ? exitMove.winAfter : 100 - exitMove.winAfter,
+      }
+    : null
+
   return {
     id,
     date: isoDate(review.headers),
@@ -117,7 +161,57 @@ export function gameFacts(
     eco: review.eco,
     phases,
     tactics,
+    bookExit,
+    worstOpeningError,
   }
+}
+
+export type DateRange = 'all' | '30d' | '90d'
+
+export interface InsightsFilter {
+  side?: Side | 'all'
+  timeClass?: TimeClass | 'all'
+  range?: DateRange
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Timestamp (ms) for comparing a game against a date-range cutoff: PGN UTC date at midnight, else reviewedAt. */
+function gameTimestamp(g: Pick<GameFacts, 'date' | 'reviewedAt'>): number {
+  if (g.date) {
+    const t = Date.parse(`${g.date}T00:00:00Z`)
+    if (Number.isFinite(t)) return t
+  }
+  return g.reviewedAt
+}
+
+/** Filters `GameFacts` by side, time control, and recency window. Pure: `now` is passed in. */
+export function filterFacts(facts: readonly GameFacts[], filter: InsightsFilter, now: number): GameFacts[] {
+  const days = filter.range === '30d' ? 30 : filter.range === '90d' ? 90 : null
+  const cutoff = days === null ? -Infinity : now - days * DAY_MS
+  return facts.filter((g) => {
+    if (filter.side && filter.side !== 'all' && g.side !== filter.side) return false
+    if (filter.timeClass && filter.timeClass !== 'all' && g.timeClass !== filter.timeClass) return false
+    if (days !== null && gameTimestamp(g) < cutoff) return false
+    return true
+  })
+}
+
+/** One opening in a player's repertoire, split by the colour they played. */
+export interface RepertoireRow extends Tally {
+  opening: string
+  eco: string
+  side: Side
+  /** Average fullmove number where games left known book theory; null if none had book moves. */
+  avgBookMove: number | null
+  /** Percentage of games with book moves where the player left theory first (0–100). */
+  leftFirstPct: number | null
+  /** Average player win chance (%) immediately after leaving book theory. */
+  outOfBookWin: number | null
+  /** Costliest opening mistake across these games, for jumping directly to that move. */
+  worstError: { gameId: string; ply: number; san: string; loss: number; opponent: string } | null
+  /** Most recent game id in this opening. */
+  latestGameId: string
 }
 
 export interface Tally {
@@ -144,6 +238,8 @@ export interface Insights {
   /** How many of the player's errors had a tactic named at all. */
   tagged: { errors: number; withTactic: number }
   openings: Array<{ opening: string; eco: string } & Tally>
+  /** Opening repertoire split by colour, with book-exit depth and opening-mistake drilldowns. */
+  repertoire: { white: RepertoireRow[]; black: RepertoireRow[] }
   timeClasses: Array<{ timeClass: TimeClass } & Tally>
 }
 
@@ -176,6 +272,33 @@ export function chronological(games: readonly GameFacts[]): GameFacts[] {
     (a, b) =>
       (a.date ?? '').localeCompare(b.date ?? '') || a.reviewedAt - b.reviewedAt || a.id.localeCompare(b.id),
   )
+}
+
+function buildRepertoire(games: GameFacts[], side: Side): RepertoireRow[] {
+  const mine = games.filter((g) => g.side === side)
+  return [...groupBy(mine, (g) => g.opening)]
+    .map(([opening, gs]) => {
+      const exits = gs.flatMap((g) => (g.bookExit ? [g.bookExit] : []))
+      let worstError: RepertoireRow['worstError'] = null
+      for (const g of gs) {
+        const e = g.worstOpeningError
+        if (e && (!worstError || e.loss > worstError.loss)) {
+          worstError = { gameId: g.id, ply: e.ply, san: e.san, loss: e.loss, opponent: g.opponent }
+        }
+      }
+      return {
+        opening,
+        eco: gs[gs.length - 1]!.eco,
+        side,
+        ...tally(gs),
+        avgBookMove: exits.length ? mean(exits.map((e) => e.moveNumber)) : null,
+        leftFirstPct: exits.length ? (100 * exits.filter((e) => e.by === 'me').length) / exits.length : null,
+        outOfBookWin: exits.length ? mean(exits.map((e) => e.winAfter)) : null,
+        worstError,
+        latestGameId: gs[gs.length - 1]!.id,
+      }
+    })
+    .sort((a, b) => b.games - a.games || a.opening.localeCompare(b.opening))
 }
 
 export function insights(facts: readonly GameFacts[]): Insights {
@@ -224,6 +347,10 @@ export function insights(facts: readonly GameFacts[]): Insights {
     tactics: [...tagCounts.values()].sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind)),
     tagged: { errors, withTactic: games.reduce((n, g) => n + g.tactics.length, 0) },
     openings,
+    repertoire: {
+      white: buildRepertoire(games, 'white'),
+      black: buildRepertoire(games, 'black'),
+    },
     timeClasses: TIME_CLASSES.filter((c) => byClass.has(c)).map((c) => ({
       timeClass: c,
       ...tally(byClass.get(c)!),
