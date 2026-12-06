@@ -1,7 +1,7 @@
 import { insights, playersIn, type Insights as Stats, type Phase, type Tally } from '@chessreview/core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AppHeader } from './AppHeader'
-import { useAsync } from './hooks'
+import { useAsync, useQueue } from './hooks'
 import { factsFor, tacticName } from './insight-facts'
 import { ERRORS, META } from './labels'
 import { rememberedPlayer } from './prefs'
@@ -24,9 +24,10 @@ const pct = (v: number | null) => (v === null ? '–' : `${v.toFixed(0)}%`)
 
 /** Statistics across every game reviewed on this device, for one player. Nothing leaves the device. */
 export function InsightsPage() {
-  const stored = useAsync('all', async () => (await getReviewService()).allReviews())
-  const reviews = useMemo(() => stored.value ?? [], [stored.value])
-  const players = useMemo(() => playersIn(reviews.map((s) => s.review)), [reviews])
+  const queue = useQueue()
+  const stored = useAsync(`meta|${queue.revision}`, async () => (await getReviewService()).allMeta())
+  const metas = useMemo(() => stored.value ?? [], [stored.value])
+  const players = useMemo(() => playersIn(metas), [metas])
   const [chosen, setChosen] = useState<string | null>(null)
   const fallback =
     players.find((p) => p.name.toLowerCase() === rememberedPlayer().toLowerCase())?.name ??
@@ -35,10 +36,26 @@ export function InsightsPage() {
   const player = chosen ?? fallback
 
   const [progress, setProgress] = useState<{ key: string; done: number; total: number } | null>(null)
-  const key = player ? `${player}|${reviews.length}` : null
-  const facts = useAsync(key, (signal) =>
-    factsFor(reviews, player!, (done, total) => setProgress({ key: key!, done, total }), signal),
-  )
+  const matchingIds = useMemo(() => {
+    if (!player) return ''
+    const mine = player.trim().toLowerCase()
+    return metas
+      .filter((m) => m.white.trim().toLowerCase() === mine || m.black.trim().toLowerCase() === mine)
+      .map((m) => m.id)
+      .sort()
+      .join(',')
+  }, [metas, player])
+  const key = player ? `${player}|${matchingIds}` : null
+  const facts = useAsync(key, async (signal) => {
+    const service = await getReviewService()
+    return factsFor(
+      metas,
+      player!,
+      (id) => service.stored(id),
+      (done, total) => setProgress({ key: key!, done, total }),
+      signal,
+    )
+  })
   const stats = useMemo(
     () => (facts.value && !facts.loading ? insights(facts.value) : null),
     [facts.value, facts.loading],

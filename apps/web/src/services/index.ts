@@ -1,7 +1,8 @@
-import { loadBook } from '@chessreview/core'
+import { HASH_MB, loadBook } from '@chessreview/core'
 import { LiveAnalysis } from './analysis'
 import { ENGINE_ID, createEngineHost, fullEngine } from './engine'
 import type { EngineHost } from './engine-host'
+import { cachedEngine } from './eval-cache'
 import { EngineNotInstalled, FULL_ENGINE_ID } from './full-engine'
 import { PuzzleService } from './puzzles'
 import { ReviewService } from './reviews'
@@ -37,10 +38,14 @@ export function getReviewService(): Promise<ReviewService> {
   return service
 }
 
-/** The app-wide puzzle service. It shares the review store and the shipped engine. */
+/** The app-wide puzzle service. It shares the review store and the shipped engine (with deterministic eval caching). */
 export function getPuzzleService(): Promise<PuzzleService> {
   return (puzzles ??= (store ??= openStore()).then(
-    (s) => new PuzzleService({ store: s, engine: (work) => hostFor(ENGINE_ID).use(work) }),
+    (s) =>
+      new PuzzleService({
+        store: s,
+        engine: (work) => hostFor(ENGINE_ID).use((e) => work(cachedEngine(e, s, ENGINE_ID, HASH_MB))),
+      }),
   ))
 }
 
@@ -55,5 +60,5 @@ export { ChessComError, fetchMonth, listMonths, type RemoteGame } from './chessc
 export { engineIdFor, fullEngine } from './engine'
 export { EngineDownloadError, type Progress } from './full-engine'
 export { LichessError, fetchLichessGames } from './lichess'
-export type { StoredReview, Summary } from './storage'
+export type { ReviewMeta, StorageStats, StoredReview, Summary } from './storage'
 export type { PuzzleService, SyncProgress } from './puzzles'

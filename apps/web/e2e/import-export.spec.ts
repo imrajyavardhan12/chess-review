@@ -121,3 +121,99 @@ test('refuses a file that is not a review, and says why', async ({ page }) => {
     'That review file can’t be used: it is not a chessreview review.',
   )
 })
+
+test('exports and restores a full device backup (reviews and puzzles), and removes a review', async ({
+  page,
+  browser,
+}) => {
+  const problems = watchForProblems(page)
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(LEGAL)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.locator('.review')).toBeVisible()
+  const reviewHash = await page.evaluate(() => location.hash)
+
+  // Seed a Train puzzle with progress alongside the review.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('chessreview')
+        open.onerror = () => reject(open.error ?? new Error('could not open the database'))
+        open.onsuccess = () => {
+          const tx = open.result.transaction('puzzles', 'readwrite')
+          tx.objectStore('puzzles').put({
+            id: 'legal|backup-pos',
+            player: 'legal',
+            gameId: 'g1',
+            opponent: 'Saint Brie',
+            date: '2026-10-01',
+            tactic: 'mate',
+            perspective: 'missed',
+            checkedWith: { depth: 18, nodes: 3_000_000 },
+            puzzle: {
+              moveIndex: 6,
+              fen: 'r1bqkbnr/ppp2ppp/2np4/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 0 4',
+              color: 'w',
+              solution: 'h5f7',
+              solutionSan: 'Qxf7#',
+              line: ['h5f7'],
+              playedUci: 'g1f3',
+              playedSan: 'Nf3',
+              label: 'Miss',
+              loss: 31,
+              winBefore: 80,
+              phase: 'opening',
+              bestWin: 100,
+              gap: 25,
+            },
+            progress: { box: 2, due: Date.now() + 86_400_000, attempts: 3, solved: 2, lastAt: Date.now() },
+          })
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(tx.error ?? new Error('could not save the puzzle'))
+        }
+      }),
+  )
+
+  // Export backup from Settings -> Manage data.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Manage data' }).click()
+  const dataDialog = page.getByRole('dialog', { name: 'Your data on this device' })
+  await expect(dataDialog).toBeVisible()
+  await expect(dataDialog).toContainText('1 review · 1 puzzle')
+
+  const dl = page.waitForEvent('download')
+  await dataDialog.getByRole('button', { name: 'Export backup' }).click()
+  const backupPath = await (await dl).path()
+  await dataDialog.getByRole('button', { name: 'Done' }).click()
+
+  // Remove the review from its Report tab and verify it is gone.
+  await page.getByRole('tab', { name: 'Report' }).click()
+  await page.getByRole('button', { name: 'Remove from this device' }).click()
+  await page.getByRole('button', { name: 'Confirm remove' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('See where your games turned.')
+  await page.goto(`/${reviewHash}`)
+  await expect(page.getByRole('alert')).toContainText('isn’t on this device')
+  expect(problems).toEqual([])
+
+  // Restore the backup onto a completely fresh browser profile.
+  const other = await browser.newContext()
+  const fresh = await other.newPage()
+  const freshProblems = watchForProblems(fresh)
+  await fresh.goto('/')
+  await fresh.getByRole('button', { name: 'Settings' }).click()
+  await fresh.getByRole('button', { name: 'Manage data' }).click()
+  const freshDialog = fresh.getByRole('dialog', { name: 'Your data on this device' })
+  await freshDialog.getByLabel('Backup file').setInputFiles(backupPath)
+  await expect(freshDialog.getByRole('status')).toContainText('Restored 1 review and 1 puzzle.')
+  await freshDialog.getByRole('button', { name: 'Done' }).click()
+
+  // Both the review and the Train puzzle progress are present on the fresh device.
+  await fresh.goto(`/${reviewHash}`)
+  await expect(fresh.locator('.review')).toBeVisible()
+  await expect(fresh.getByRole('heading', { level: 1 })).toHaveText('Legal vs Saint Brie')
+  await fresh.goto('/#/train')
+  await expect(fresh.getByText('1 puzzle will come back later')).toBeVisible()
+  expect(freshProblems).toEqual([])
+  await other.close()
+})

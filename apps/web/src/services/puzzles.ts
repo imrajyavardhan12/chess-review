@@ -119,7 +119,12 @@ export class PuzzleService {
       tactic: string | null
       perspective: PuzzleRecord['perspective']
     }[] = []
-    for (const s of await this.deps.store.allReviews()) {
+    const ids = (await this.deps.store.allMeta())
+      .filter((m) => m.white.toLowerCase() === mine || m.black.toLowerCase() === mine)
+      .map((m) => m.id)
+    for (const id of ids) {
+      const s = await this.deps.store.getReview(id)
+      if (!s) continue
       const side = sideOf(s.review, player)
       if (!side) continue
       for (const candidate of puzzleCandidates(s.review, side)) {

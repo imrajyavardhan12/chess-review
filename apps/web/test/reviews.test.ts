@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { InvalidPgnError, emptyBook, legalUci, parseGame, type AnalyseRequest } from '@chessreview/core'
+import {
+  InvalidPgnError,
+  emptyBook,
+  freshProgress,
+  legalUci,
+  parseGame,
+  type AnalyseRequest,
+  type PuzzleRecord,
+} from '@chessreview/core'
 import { EngineError, type PoolEngine } from '@chessreview/engine'
 import { EngineHost } from '../src/services/engine-host'
 import { EngineNotInstalled } from '../src/services/full-engine'
@@ -362,5 +370,88 @@ describe('ReviewService', () => {
 
   it('parses fixtures the same way the service does', () => {
     expect(parseGame(PGN).moves).toHaveLength(4)
+  })
+
+  it('reuses cached evaluations for shared opening positions across reviews', async () => {
+    const { service, calls } = setup()
+    const a = await service.start(PGN, 'quick')
+    await finish(service, a)
+    const afterFirst = calls.length
+
+    // Second game shares the first 3 plies (start, after 1.e4, after 1...e5) and diverges at move 2.
+    const b = await service.start(
+      '[White "Ann"]\n[Black "Cal"]\n[Result "*"]\n\n1. e4 e5 2. Bc4 Nc6 *',
+      'quick',
+    )
+    await finish(service, b)
+    const afterSecond = calls.length
+    // Only the 2 new positions (plus 1 runner-up search for 2...Nc6) run; all 3 shared opening plies hit cache.
+    expect(afterSecond - afterFirst).toBe(3)
+
+    // A third game with the same moves (different headers -> different review id) hits cache on every search including searchMoves.
+    const c = await service.start(
+      '[White "Ann"]\n[Black "Dan"]\n[Result "*"]\n\n1. e4 e5 2. Bc4 Nc6 *',
+      'quick',
+    )
+    await finish(service, c)
+    expect(calls.length).toBe(afterSecond)
+  })
+
+  it('deletes a stored review from storage and metadata', async () => {
+    const { service, store } = setup()
+    const id = await service.start(PGN, 'quick')
+    await finish(service, id)
+    expect((await store.allMeta()).map((m) => m.id)).toEqual([id])
+
+    await service.deleteReview(id)
+    expect(await store.getReview(id)).toBeUndefined()
+    expect(await store.allMeta()).toEqual([])
+    expect(await service.open(id)).toEqual({ status: 'missing' })
+  })
+
+  it('exports and restores a device backup while merging puzzle progress', async () => {
+    const first = setup()
+    const id = await first.service.start(PGN, 'quick')
+    await finish(first.service, id)
+    const puzzleA: PuzzleRecord = {
+      id: 'ann|pos-a',
+      player: 'ann',
+      gameId: id,
+      opponent: 'Bob',
+      date: '2026-10-01',
+      tactic: 'fork',
+      perspective: 'missed',
+      checkedWith: { depth: 18, nodes: 3_000_000 },
+      puzzle: null,
+      progress: { ...freshProgress(), box: 2, attempts: 3, solved: 2, lastAt: 500 },
+    }
+    await first.store.putPuzzles([puzzleA])
+    const backupText = await first.service.exportDeviceBackup()
+
+    // Another device already has a newer local attempt on puzzleA; restore must keep the newer progress.
+    const second = setup()
+    const newerLocal: PuzzleRecord = {
+      ...puzzleA,
+      progress: { ...freshProgress(), box: 3, attempts: 5, solved: 4, lastAt: 900 },
+    }
+    await second.store.putPuzzles([newerLocal])
+    const res = await second.service.restoreDeviceBackup(backupText)
+    expect(res).toEqual({ reviews: 1, puzzles: 1, skippedReviews: 0 })
+    expect((await second.store.getReview(id))?.review.white).toBe('Ann')
+    expect((await second.store.allPuzzles())[0]?.progress.attempts).toBe(5)
+  })
+
+  it('notifies watchers once when importing a single review', async () => {
+    const first = setup()
+    const id = await first.service.start(PGN, 'quick')
+    const done = await finish(first.service, id)
+    if (done.status !== 'done') throw new Error('expected done')
+
+    const second = setup()
+    let notifications = 0
+    second.service.onChange(() => notifications++)
+    await second.service.importReview(id, PGN, done.review)
+    expect(notifications).toBe(1)
+    expect(second.service.revision).toBe(1)
   })
 })

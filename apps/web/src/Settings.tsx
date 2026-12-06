@@ -1,11 +1,13 @@
 import { PRESETS, type PresetName } from '@chessreview/core'
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { EngineDialog } from './EngineDialog'
-import { useAsync } from './hooks'
+import { useAsync, useQueue } from './hooks'
 import { GearIcon } from './icons'
 import { BOARDS, setPrefs, usePrefs, type BoardTheme, type Theme } from './prefs'
 import { Segmented } from './Segmented'
-import { fullEngine } from './services'
+import { fullEngine, getReviewService } from './services'
+
+const DataDialog = lazy(() => import('./DataDialog').then((m) => ({ default: m.DataDialog })))
 
 const PRESET_COPY: Record<PresetName, string> = {
   quick: 'The fastest look. Fine for a first pass.',
@@ -44,10 +46,15 @@ export function Settings() {
   const { theme, board, preset, engine } = usePrefs()
   const [open, setOpen] = useState(false)
   const [dialog, setDialog] = useState(false)
+  const [dataDialog, setDataDialog] = useState(false)
   // Bumped after a download or removal, so whether the engine is installed is asked again.
   const [changes, setChanges] = useState(0)
+  const queue = useQueue()
   const installed =
     useAsync(fullEngine ? `installed|${changes}` : null, () => fullEngine!.installed()).value ?? false
+  const stats = useAsync(open ? `settings-stats|${queue.revision}|${changes}` : null, async () =>
+    (await getReviewService()).stats(),
+  ).value
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const panel = useId()
@@ -173,6 +180,17 @@ export function Settings() {
               ))}
             </div>
           </section>
+          <section>
+            <h3>Data</h3>
+            <p className="pop-hint">
+              {stats
+                ? `${stats.reviews} ${stats.reviews === 1 ? 'review' : 'reviews'} · ${stats.puzzles} ${stats.puzzles === 1 ? 'puzzle' : 'puzzles'} kept in this browser. `
+                : 'Reviews and puzzles stay in this browser. '}
+              <button className="link" onClick={() => setDataDialog(true)}>
+                Manage data
+              </button>
+            </p>
+          </section>
         </div>
       )}
 
@@ -182,6 +200,12 @@ export function Settings() {
           onClose={() => setDialog(false)}
           onChanged={() => setChanges((n) => n + 1)}
         />
+      )}
+
+      {dataDialog && (
+        <Suspense fallback={null}>
+          <DataDialog onClose={() => setDataDialog(false)} onChanged={() => setChanges((n) => n + 1)} />
+        </Suspense>
       )}
     </div>
   )

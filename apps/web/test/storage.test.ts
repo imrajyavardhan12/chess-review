@@ -54,8 +54,8 @@ describe('summarize', () => {
 })
 
 describe.each([
-  ['memory', async () => memoryStore()],
-  ['indexedDB', async () => indexedDbStore(`test-${Math.random()}`)],
+  ['memory', async (maxEvals?: number) => memoryStore(maxEvals)],
+  ['indexedDB', async (maxEvals?: number) => indexedDbStore(`test-${Math.random()}`, maxEvals)],
 ])('%s store', (_, make) => {
   let store: ReviewStore
   beforeEach(async () => {
@@ -66,6 +66,24 @@ describe.each([
     expect(await store.getReview('a')).toBeUndefined()
     await store.putReview(stored('a'))
     expect((await store.getReview('a'))?.pgn).toBe('1. e4 *')
+  })
+
+  it('maintains lightweight metadata alongside reviews and removes both on delete', async () => {
+    await store.putReview(stored('a', review([50, 60], { white: 'Ann', black: 'Bob', result: '1-0' })))
+    expect(await store.allMeta()).toEqual([
+      {
+        id: 'a',
+        white: 'Ann',
+        black: 'Bob',
+        result: '1-0',
+        createdAt: 1,
+        summary: { accuracy: { white: 90, black: 80 }, spark: [50, 60] },
+      },
+    ])
+    await store.deleteReview('a')
+    expect(await store.getReview('a')).toBeUndefined()
+    expect(await store.allMeta()).toEqual([])
+    expect((await store.summaries(['a'])).size).toBe(0)
   })
 
   it('returns summaries only for reviews that exist', async () => {
@@ -95,6 +113,7 @@ describe.each([
     await store.pruneStale()
     expect(await store.getReview('old')).toBeUndefined()
     expect(await store.getReview('new')).toBeDefined()
+    expect((await store.allMeta()).map((m) => m.id)).toEqual(['new'])
   })
 
   it('stores puzzles, replaces one written again, and keeps them when old reviews are pruned', async () => {
@@ -109,22 +128,91 @@ describe.each([
       ['b', 0],
     ])
   })
+
+  it('caches position evaluations, keeps recently hit entries hot past the cap, and reports stats', async () => {
+    const capped = await make(5)
+    const sample = { eval: { cp: 25, mate: null }, best: 'e2e4', pv: ['e2e4'], depth: 16, nodes: 100 }
+    for (let i = 1; i <= 5; i++) {
+      await capped.putEval(`k${i}`, { ...sample, eval: { cp: i, mate: null } }, i * 100)
+    }
+    // Touching k1 refreshes its timestamp so k2 (oldest untouched) is evicted instead of k1.
+    expect((await capped.getEval('k1', 100_000))?.eval.cp).toBe(1)
+    await capped.putEval('k6', { ...sample, eval: { cp: 6, mate: null } }, 100_100)
+    expect((await capped.getEval('k1'))?.eval.cp).toBe(1)
+    expect(await capped.getEval('k2')).toBeUndefined()
+    expect((await capped.getEval('k6'))?.eval.cp).toBe(6)
+    expect(await capped.stats()).toEqual({ reviews: 0, puzzles: 0, evals: 5 })
+    await capped.clearEvals()
+    expect(await capped.stats()).toEqual({ reviews: 0, puzzles: 0, evals: 0 })
+  })
+
+  it('writes multiple reviews and metadata together in putReviews', async () => {
+    await store.putReviews([
+      stored('r1', review([50, 55], { white: 'Ann', black: 'Bob', result: '1-0' })),
+      stored('r2', review([50, 45], { white: 'Cal', black: 'Dan', result: '0-1' })),
+    ])
+    expect((await store.allMeta()).map((m) => m.id).sort()).toEqual(['r1', 'r2'])
+    expect((await store.getReview('r2'))?.review.black).toBe('Dan')
+  })
+
+  it('clears all stores at once', async () => {
+    await store.putReview(stored('a'))
+    await store.putRequest({ id: 'r', pgn: '1. e4 *', preset: 'standard', createdAt: 1 })
+    await store.putPuzzles([puzzle('p')])
+    await store.putEval('e', {
+      eval: { cp: 0, mate: null },
+      best: 'e2e4',
+      pv: ['e2e4'],
+      depth: 14,
+      nodes: 10,
+    })
+    expect(await store.stats()).toEqual({ reviews: 1, puzzles: 1, evals: 1 })
+    await store.clearAll()
+    expect(await store.stats()).toEqual({ reviews: 0, puzzles: 0, evals: 0 })
+    expect(await store.allMeta()).toEqual([])
+    expect(await store.allRequests()).toEqual([])
+  })
 })
 
-describe('upgrading from the first storage version', () => {
-  it('keeps the reviews already saved and adds the puzzle store', async () => {
-    const name = `upgrade-${Math.random()}`
+describe('upgrading from earlier storage versions', () => {
+  it('upgrades from version 1, backfills metadata, and adds puzzles and evals', async () => {
+    const name = `upgrade-v1-${Math.random()}`
     const old = await openDB(name, 1, {
       upgrade(d) {
         d.createObjectStore('reviews', { keyPath: 'id' })
         d.createObjectStore('requests', { keyPath: 'id' })
       },
     })
-    await old.put('reviews', stored('kept'))
+    await old.put(
+      'reviews',
+      stored('kept', review([50, 60], { white: 'Morphy', black: 'Duke', result: '1-0' })),
+    )
     old.close()
     const store = await indexedDbStore(name)
     expect((await store.getReview('kept'))?.id).toBe('kept')
+    expect((await store.allMeta()).map((m) => [m.id, m.white, m.black])).toEqual([['kept', 'Morphy', 'Duke']])
     await store.putPuzzles([puzzle('p')])
     expect(await store.allPuzzles()).toHaveLength(1)
+  })
+
+  it('upgrades from version 2, keeping reviews and puzzles and backfilling metadata', async () => {
+    const name = `upgrade-v2-${Math.random()}`
+    const old = await openDB(name, 2, {
+      upgrade(d) {
+        d.createObjectStore('reviews', { keyPath: 'id' })
+        d.createObjectStore('requests', { keyPath: 'id' })
+        d.createObjectStore('puzzles', { keyPath: 'id' })
+      },
+    })
+    await old.put(
+      'reviews',
+      stored('r1', review([50, 55], { white: 'Ann', black: 'Bob', result: '1/2-1/2' })),
+    )
+    await old.put('puzzles', puzzle('p1', 2))
+    old.close()
+    const store = await indexedDbStore(name)
+    expect((await store.allMeta()).map((m) => [m.id, m.white, m.result])).toEqual([['r1', 'Ann', '1/2-1/2']])
+    expect((await store.summaries(['r1'])).get('r1')?.accuracy.white).toBe(90)
+    expect((await store.allPuzzles()).map((p) => [p.id, p.progress.attempts])).toEqual([['p1', 2]])
   })
 })
