@@ -3,23 +3,35 @@ import { Suspense, lazy, useEffect, useState } from 'react'
 import { Home } from './Home'
 import { applyUpdate, useUpdateReady } from './offline'
 import { ReviewPage } from './Review'
+import { SharePage } from './Share'
 
-// Insights is a page of its own, loaded only when opened.
+// Insights and Train are loaded only when opened.
 const InsightsPage = lazy(() => import('./Insights').then((m) => ({ default: m.InsightsPage })))
 const TrainPage = lazy(() => import('./Train').then((m) => ({ default: m.TrainPage })))
+
+function parsePly(raw: string | null): number {
+  const n = raw !== null && /^\d+$/.test(raw) ? Number(raw) : 0
+  return Number.isSafeInteger(n) ? n : 0
+}
 
 // Routes live in the hash so a reload keeps you on the same review:
 //   #/                                    game list
 //   #/review/<id>[?u=<name>&ply=<n>]      one review (u = whose games, ply = move to open on)
+//   #/share/<token>[?ply=<n>]             shared review carried in the URL fragment
 //   #/insights                            statistics across every stored review
 //   #/train[?tactic=<kind>&p=<side>&u=<name>]  puzzles made from your own mistakes (tactic = practise only that one)
 function parse(hash: string) {
   const m = hash.match(/^#\/review\/([a-f0-9]+)(?:\?(.*))?$/)
   if (!m || !m[1]) return null
   const q = new URLSearchParams(m[2] ?? '')
-  const rawPly = q.get('ply')
-  const parsedPly = rawPly !== null && /^\d+$/.test(rawPly) ? Number(rawPly) : 0
-  return { id: m[1], me: q.get('u') || null, ply: Number.isSafeInteger(parsedPly) ? parsedPly : 0 }
+  return { id: m[1], me: q.get('u') || null, ply: parsePly(q.get('ply')) }
+}
+
+function parseShare(hash: string) {
+  const m = hash.match(/^#\/share\/([^?]+)(?:\?(.*))?$/)
+  if (!m || !m[1]) return null
+  const q = new URLSearchParams(m[2] ?? '')
+  return { token: m[1], ply: parsePly(q.get('ply')) }
 }
 
 /** What a `#/train?tactic=<kind>&p=<side>&u=<name>` link asks for: one tactic (null for all puzzles), which side of it, and whose. */
@@ -47,6 +59,7 @@ export function App() {
 
   const updateReady = useUpdateReady()
   const route = parse(hash)
+  const share = parseShare(hash)
   return (
     <>
       {updateReady && (
@@ -65,6 +78,8 @@ export function App() {
         <Suspense fallback={null}>
           <TrainPage {...trainFocus(hash)} />
         </Suspense>
+      ) : share ? (
+        <SharePage token={share.token} initialPly={share.ply} />
       ) : route ? (
         <ReviewPage id={route.id} me={route.me} initialPly={route.ply} />
       ) : (
