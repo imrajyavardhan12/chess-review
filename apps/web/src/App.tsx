@@ -2,10 +2,10 @@ import type { PuzzlePerspective } from '@chessreview/core'
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Home } from './Home'
 import { applyUpdate, useUpdateReady } from './offline'
-import { ReviewPage } from './Review'
-import { SharePage } from './Share'
 
-// Insights and Train are loaded only when opened.
+// Every secondary route is loaded only when opened so the landing page stays small.
+const ReviewPage = lazy(() => import('./Review').then((m) => ({ default: m.ReviewPage })))
+const SharePage = lazy(() => import('./Share').then((m) => ({ default: m.SharePage })))
 const InsightsPage = lazy(() => import('./Insights').then((m) => ({ default: m.InsightsPage })))
 const TrainPage = lazy(() => import('./Train').then((m) => ({ default: m.TrainPage })))
 
@@ -79,9 +79,13 @@ export function App() {
           <TrainPage {...trainFocus(hash)} />
         </Suspense>
       ) : share ? (
-        <SharePage token={share.token} initialPly={share.ply} />
+        <Suspense fallback={null}>
+          <SharePage token={share.token} initialPly={share.ply} />
+        </Suspense>
       ) : route ? (
-        <ReviewPage id={route.id} me={route.me} initialPly={route.ply} />
+        <Suspense fallback={null}>
+          <ReviewPage id={route.id} me={route.me} initialPly={route.ply} />
+        </Suspense>
       ) : (
         <Home />
       )}
