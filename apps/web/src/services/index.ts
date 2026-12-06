@@ -4,7 +4,7 @@ import { ENGINE_ID, createEngineHost, fullEngine } from './engine'
 import type { EngineHost } from './engine-host'
 import { cachedEngine } from './eval-cache'
 import { EngineNotInstalled, FULL_ENGINE_ID } from './full-engine'
-import { PuzzleService } from './puzzles'
+import type { PuzzleService } from './puzzles'
 import { ReviewService } from './reviews'
 import { openStore, type ReviewStore } from './storage'
 
@@ -40,8 +40,8 @@ export function getReviewService(): Promise<ReviewService> {
 
 /** The app-wide puzzle service. It shares the review store and the shipped engine (with deterministic eval caching). */
 export function getPuzzleService(): Promise<PuzzleService> {
-  return (puzzles ??= (store ??= openStore()).then(
-    (s) =>
+  return (puzzles ??= Promise.all([(store ??= openStore()), import('./puzzles')]).then(
+    ([s, { PuzzleService }]) =>
       new PuzzleService({
         store: s,
         engine: (work) => hostFor(ENGINE_ID).use((e) => work(cachedEngine(e, s, ENGINE_ID, HASH_MB))),

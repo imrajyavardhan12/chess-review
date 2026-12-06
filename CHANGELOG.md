@@ -10,6 +10,10 @@ Proposed in open pull requests; each entry moves here when it is merged.
 
 ### Added
 
+- Deterministic tactic & endgame explanations for six new motifs — **deflection**, **decoy**,
+  **interference**, **in-between move (zwischenzug)**, **king opposition** (direct and distant), and
+  **the rule of the square** — computed at read time from stored engine lines (no `ANALYSIS_VERSION` bump)
+  with full Insights and Train topic labels.
 - Opening repertoire view & interactive Insights filters: filter Insights by colour (`As White` / `As Black`),
   time control, and date range (`All time` / `Last 30 days` / `Last 90 days`), and inspect your opening
   repertoire split by colour with average book-exit move, out-of-book win chance, and direct move deep-links
@@ -29,6 +33,8 @@ Proposed in open pull requests; each entry moves here when it is merged.
 
 ### Changed
 
+- Marked `@chessreview/core` as `sideEffects: false` and lazy-loaded `PuzzleService` so Insights and Train
+  analytics stay out of the initial entry bundle.
 - IndexedDB schema v2 → v3 adds a lightweight `meta` store backfilled automatically on upgrade. The game list,
   Train player picker, Insights, and puzzle sync now read lightweight metadata and load one review at a time
   instead of deserializing every full review blob into memory.

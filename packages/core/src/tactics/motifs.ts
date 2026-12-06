@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js'
 import type { Color } from '../types'
 import { Board, VALUE, other, slides, staticExchange, type PieceType } from './board'
-import type { Step } from './line'
+import { gain, type Step } from './line'
 
 /** A piece on a square. */
 export interface Placed {
@@ -38,6 +38,37 @@ export type Motif =
       /** The square the defender was pulled to, and the piece it stopped guarding. */
       pulledTo: string
       target: Placed
+    }
+  | {
+      kind: 'deflection'
+      at: number
+      payoff: number
+      defender: Placed
+      pulledTo: string
+      target: Placed
+    }
+  | {
+      kind: 'decoy'
+      at: number
+      payoff: number
+      lured: Placed
+      luredTo: string
+      followUp: 'fork' | 'skewer' | 'pin'
+    }
+  | {
+      kind: 'interference'
+      at: number
+      payoff: number
+      interferer: Placed
+      defender: Placed
+      target: Placed
+    }
+  | {
+      kind: 'zwischenzug'
+      at: number
+      payoff: number
+      intermezzo: Placed
+      recaptureSquare: string
     }
 
 export type MotifKind = Motif['kind']
@@ -378,6 +409,155 @@ export function overloaded(steps: readonly Step[], k: number): Motif | null {
 }
 
 /**
+ * A non-recapture move (a sacrifice, check, or attack) pulls an enemy defender off a piece it was
+ * guarding, and the next move wins that piece. The capture must not have won while the defender stayed.
+ */
+export function deflection(steps: readonly Step[], k: number): Motif | null {
+  const [s1, s2, s3] = [steps[k], steps[k + 1], steps[k + 2]]
+  if (!s1 || !s2 || !s3) return null
+  if (s1.captured && s2.captured && s2.to === s1.to) return null // handled by overloadedDefender
+  const a = s1.color
+  if (s2.color !== other(a) || s3.color !== a) return null
+  if (s3.to === s1.to || !winsMaterial(s3, a)) return null
+  const mid = new Board(s1.after)
+  // s1 must genuinely force or invite s2's move (check, attack on the defender, or sacrifice it takes).
+  if (!s1.check && s2.to !== s1.to && !mid.attacks(s1.to).includes(s2.from)) return null
+  if (!mid.attacks(s2.from).includes(s3.to) || mid.at(s3.to)?.color !== other(a)) return null
+  if (new Board(s2.after).attacks(s2.to).includes(s3.to)) return null
+  if (safeSee(passTurn(s1.after), s3.uci) > 0) return null
+  return {
+    kind: 'deflection',
+    at: k,
+    payoff: k + 2,
+    defender: { type: s2.piece, square: s2.from },
+    pulledTo: s2.to,
+    target: { type: mid.at(s3.to)!.type, square: s3.to },
+  }
+}
+
+/**
+ * A sacrifice lures an enemy piece onto `s1.to`, where the immediately following move lands a
+ * confirmed fork, skewer, or pin on that lured piece.
+ */
+export function decoy(steps: readonly Step[], k: number, startFen: string): Motif | null {
+  const [s1, s2, s3] = [steps[k], steps[k + 1], steps[k + 2]]
+  if (!s1 || !s2 || !s3) return null
+  const a = s1.color
+  if (s2.color !== other(a) || s3.color !== a) return null
+  if (!s2.captured || s2.to !== s1.to) return null
+  const sacrificed = VALUE[s1.promotion ?? s1.piece] > (s1.captured ? VALUE[s1.captured] : 0)
+  if (!sacrificed) return null
+  const sub = fork(steps, k + 2) ?? skewer(steps, k + 2) ?? pin(steps, k + 2, a, startFen)
+  if (!sub) return null
+  const hitsLured =
+    (sub.kind === 'fork' && sub.targets.some((t) => t.square === s2.to)) ||
+    (sub.kind === 'skewer' && (sub.front.square === s2.to || sub.behind.square === s2.to)) ||
+    (sub.kind === 'pin' && (sub.pinned.square === s2.to || sub.behind.square === s2.to))
+  if (!hitsLured) return null
+  return {
+    kind: 'decoy',
+    at: k,
+    payoff: sub.payoff,
+    lured: { type: s2.piece, square: s2.from },
+    luredTo: s2.to,
+    followUp: sub.kind,
+  }
+}
+
+/**
+ * A move places a piece between an enemy sliding defender and a piece it guards, severing the
+ * defense so a subsequent capture wins that piece (and would not have won before the block).
+ */
+export function interference(steps: readonly Step[], k: number): Motif | null {
+  const s = steps[k]
+  if (!s) return null
+  const a = s.color
+  const v = other(a)
+  const before = new Board(s.before)
+  const after = new Board(s.after)
+  for (const defSq of after.pieces(v)) {
+    const def = after.at(defSq)!
+    for (const d of slides(def.type)) {
+      const [firstAfter, secondAfter] = after.ray(defSq, d)
+      if (!firstAfter || !secondAfter || firstAfter.square !== s.to) continue
+      if (secondAfter.piece.color !== v || secondAfter.piece.type === 'k') continue
+      const [firstBefore] = before.ray(defSq, d)
+      if (firstBefore?.square !== secondAfter.square) continue
+      for (const j of payoffSteps(steps, k, a)) {
+        const p = steps[j]!
+        if (p.to !== secondAfter.square || p.from === s.to || !winsMaterial(p, a)) continue
+        const pBefore = new Board(p.before)
+        if (pBefore.at(defSq)?.color !== v || pBefore.at(defSq)?.type !== def.type) continue
+        if (pBefore.ray(defSq, d)[0]?.square === secondAfter.square) continue
+        if (safeSee(s.before, p.uci) > 0) continue
+        return {
+          kind: 'interference',
+          at: k,
+          payoff: j,
+          interferer: { type: s.promotion ?? s.piece, square: s.to },
+          defender: { type: def.type, square: defSq },
+          target: { type: secondAfter.piece.type, square: secondAfter.square },
+        }
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * After an opponent capture, instead of recapturing immediately, the side inserts a forcing
+ * in-between move (check, capture, or stronger threat) before recapturing for a better net gain.
+ */
+export function zwischenzug(
+  steps: readonly Step[],
+  k: number,
+  previous?: { uci: string; captured: PieceType | null },
+): Motif | null {
+  const [s1, s2, s3] = [steps[k], steps[k + 1], steps[k + 2]]
+  if (!s1 || !s2 || !s3) return null
+  const a = s1.color
+  const v = other(a)
+  if (s2.color !== v || s3.color !== a) return null
+  let recapSq: string | null = null
+  if (k >= 1) {
+    const prev = steps[k - 1]!
+    if (prev.color === v && prev.captured !== null) recapSq = prev.to
+  } else if (previous?.captured) {
+    recapSq = previous.uci.slice(2, 4)
+  }
+  if (!recapSq || s1.to === recapSq || s3.to !== recapSq || !s3.captured) return null
+  const before = new Board(s1.before)
+  const after = new Board(s1.after)
+  const recapPiece = before.at(recapSq)
+  if (!recapPiece || recapPiece.color !== v) return null
+  const moved = after.at(s1.to)
+  if (!moved) return null
+  const forcing =
+    s1.check ||
+    (s1.captured !== null && VALUE[s1.captured] >= 1) ||
+    after.attacks(s1.to).some((sq) => {
+      const p = after.at(sq)
+      return (
+        !!p &&
+        p.color === v &&
+        VALUE[p.type] > VALUE[recapPiece.type] &&
+        worthAttacking(after, sq, moved.type)
+      )
+    })
+  if (!forcing) return null
+  const imm = threatOn(s1.before, recapSq, a)
+  const seqNet = gain(s1) - gain(s2) + safeSee(s3.before, s3.uci)
+  if (seqNet <= imm || seqNet <= 0) return null
+  return {
+    kind: 'zwischenzug',
+    at: k,
+    payoff: k + 2,
+    intermezzo: { type: moved.type, square: s1.to },
+    recaptureSquare: recapSq,
+  }
+}
+
+/**
  * The first tactic `color` plays in a line, looking through its first few moves. In order of how
  * plainly it explains the line: a piece taken for free, then the classic motifs.
  */
@@ -385,7 +565,7 @@ export function findMotif(
   startFen: string,
   steps: readonly Step[],
   color: Color,
-  opts: { hanging?: boolean } = {},
+  opts: { hanging?: boolean; previous?: { uci: string; captured: PieceType | null } } = {},
 ): Motif | null {
   const mine = steps.flatMap((s, i) => (s.color === color ? [i] : [])).slice(0, START_WITHIN)
   if (opts.hanging !== false && mine[0] === 0) {
@@ -401,7 +581,11 @@ export function findMotif(
       discovered(steps, k) ??
       pin(steps, k, color, startFen) ??
       trapped(steps, k) ??
-      overloaded(steps, k)
+      overloaded(steps, k) ??
+      deflection(steps, k) ??
+      decoy(steps, k, startFen) ??
+      interference(steps, k) ??
+      zwischenzug(steps, k, opts.previous)
     if (found) return found
   }
   return null

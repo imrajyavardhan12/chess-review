@@ -10,8 +10,6 @@ a paid API; anything that would is out of scope.
 - **Label quality.** Measure the labels against a larger corpus (`pnpm review-games` and the audit
   script) and tune them through the rule-change procedure, with evidence. One open question: forced
   recaptures that are the only good move are often labelled Great.
-- **Explanations for more motifs:** deflection, decoy, interference, zwischenzug, and endgame
-  technique (opposition, the square of the pawn).
 - **Train, further.** Puzzles shipped ([ADR 0010](adr/0010-train-puzzles.md)). Next: re-check older puzzles
   when the check gets stricter.
 

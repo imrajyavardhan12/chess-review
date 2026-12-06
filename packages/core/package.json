@@ -3,6 +3,7 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "license": "GPL-3.0-or-later",
   "description": "Pure chess review logic: classification, accuracy, phases, opening book. No DOM, no engine process.",
   "exports": {
