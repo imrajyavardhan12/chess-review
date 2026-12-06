@@ -2,10 +2,19 @@ import { Chess } from 'chess.js'
 import { turnOf } from '../chess-util'
 import type { Color, Eval, Label, Review } from '../types'
 import { Board, PIECE_NAME, VALUE, other, sideName, staticExchange, type PieceType } from './board'
+import { findEndgameTechnique } from './endgame'
 import { gain, outcome, replay, type Step } from './line'
 import { findMotif, type Motif, type Placed } from './motifs'
 
-export type TacticKind = Motif['kind'] | 'mate' | 'backRankMate' | 'material' | 'sacrifice' | 'recapture'
+export type TacticKind =
+  | Motif['kind']
+  | 'mate'
+  | 'backRankMate'
+  | 'opposition'
+  | 'squareOfPawn'
+  | 'material'
+  | 'sacrifice'
+  | 'recapture'
 
 /**
  * Whose tactic it is, seen from the player who made the move:
@@ -144,6 +153,26 @@ function phrase(m: Motif, steps: readonly Step[]): { noun: string; detail: strin
         noun: 'an overloaded defender',
         detail: `${san} ${sanAt(steps, m.at + 1)} pulls ${named(m.defender)} away from ${named(m.target)}, and ${pay} wins it`,
       }
+    case 'deflection':
+      return {
+        noun: 'a deflection',
+        detail: `${san} ${sanAt(steps, m.at + 1)} draws ${named(m.defender)} away from ${named(m.target)}, and ${pay} wins it`,
+      }
+    case 'decoy':
+      return {
+        noun: 'a decoy',
+        detail: `${san} ${sanAt(steps, m.at + 1)} lures ${named(m.lured, false)} to ${m.luredTo}, setting up a ${m.followUp} with ${sanAt(steps, m.at + 2)}`,
+      }
+    case 'interference':
+      return {
+        noun: 'interference',
+        detail: `${san} cuts ${named(m.defender)} off from ${named(m.target)}, and ${pay} wins it`,
+      }
+    case 'zwischenzug':
+      return {
+        noun: 'an in-between move',
+        detail: `${san} comes before recapturing with ${pay}`,
+      }
   }
 }
 
@@ -163,6 +192,14 @@ function motifSquares(m: Motif): string[] {
       return [m.target.square]
     case 'overloadedDefender':
       return [m.defender.square, m.pulledTo, m.target.square]
+    case 'deflection':
+      return [m.defender.square, m.pulledTo, m.target.square]
+    case 'decoy':
+      return [m.luredTo, m.lured.square]
+    case 'interference':
+      return [m.interferer.square, m.defender.square, m.target.square]
+    case 'zwischenzug':
+      return [m.intermezzo.square, m.recaptureSquare]
   }
 }
 
@@ -200,10 +237,16 @@ function isRecapture(m: Motif | null, f: MoveFacts): m is Extract<Motif, { kind:
  * The motif that tells the story of a line. A loose piece taken at once is only the story if it
  * accounts for most of the material that changes hands (`total`); otherwise look past it.
  */
-function mainMotif(fen: string, steps: readonly Step[], color: Color, total: number): Motif | null {
-  const m = findMotif(fen, steps, color)
+function mainMotif(
+  fen: string,
+  steps: readonly Step[],
+  color: Color,
+  total: number,
+  previous?: { uci: string; captured: PieceType | null },
+): Motif | null {
+  const m = findMotif(fen, steps, color, { previous })
   if (m?.kind === 'hanging' && VALUE[m.target.type] + 1 < total)
-    return findMotif(fen, steps, color, { hanging: false })
+    return findMotif(fen, steps, color, { hanging: false, previous })
   return m
 }
 
@@ -265,7 +308,7 @@ export function explainMove(f: MoveFacts): Explanation | null {
   const bestEarly = early(f.fenBefore, f.before.line, mover)
   const gotEarly = early(f.fenBefore, playedLine, mover, 1)
 
-  if (f.label === 'Great' || f.label === 'Brilliant') return explainGood(f, mover, playedLine, got)
+  if (f.label === 'Great' || f.label === 'Brilliant') return explainGood(f, mover, fenAfter, playedLine, got)
 
   // Mistakes, blunders and misses.
   const hadMate = matesIn(f.before, mover)
@@ -301,12 +344,14 @@ export function explainMove(f: MoveFacts): Explanation | null {
 
   const allowed = () => {
     const steps = replay(fenAfter, f.after.line)
-    const m = mainMotif(fenAfter, steps, opp, -gotEarly.net)
+    const playedCap = capturedPiece(f)
+    const playedPrev = playedCap ? { uci: f.played, captured: playedCap } : undefined
+    const m = mainMotif(fenAfter, steps, opp, -gotEarly.net, playedPrev)
     // The played move's own capture is part of an exchange, not a piece left hanging, unless the exchange lost material.
     if (
       m?.kind === 'hanging' &&
       m.target.square === f.played.slice(2, 4) &&
-      capturedBy(f) &&
+      playedCap &&
       staticExchange(f.fenBefore, f.played.slice(0, 2), f.played.slice(2, 4)) >= 0
     )
       return null
@@ -316,8 +361,8 @@ export function explainMove(f: MoveFacts): Explanation | null {
   }
   const missed = () => {
     const steps = replay(f.fenBefore, f.before.line)
-    const first = findMotif(f.fenBefore, steps, mover)
-    const m = isRecapture(first, f) ? first : mainMotif(f.fenBefore, steps, mover, bestEarly.net)
+    const first = findMotif(f.fenBefore, steps, mover, { previous: f.previous })
+    const m = isRecapture(first, f) ? first : mainMotif(f.fenBefore, steps, mover, bestEarly.net, f.previous)
     const need = needFor(m)
     if (!m || best - got < need) return null
     if (isRecapture(m, f)) {
@@ -336,6 +381,18 @@ export function explainMove(f: MoveFacts): Explanation | null {
   }
   const found = f.label === 'Miss' ? (missed() ?? allowed()) : (allowed() ?? missed())
   if (found) return found
+
+  const endgame = findEndgameTechnique({
+    fenBefore: f.fenBefore,
+    fenAfter,
+    played: f.played,
+    mover,
+    good: false,
+    preferMissed: f.label === 'Miss',
+    before: f.before,
+    after: f.after,
+  })
+  if (endgame) return endgame
 
   // No named motif, but material changes hands early in the lines. Only the first few moves count:
   // deeper in a line the engine's moves are less certain, so they are not quoted as fact.
@@ -395,21 +452,30 @@ const captureSquares = (steps: readonly Step[]) => [
   ...new Set(steps.filter((s) => s.captured || s.promotion).map((s) => s.to)),
 ]
 
-const capturedBy = (f: MoveFacts) => {
+const capturedPiece = (f: MoveFacts): PieceType | null => {
   const b = new Board(f.fenBefore)
   const target = b.at(f.played.slice(2, 4))
+  if (target) return target.type
   const pawn = b.at(f.played.slice(0, 2))?.type === 'p'
-  return !!target || (pawn && f.played[0] !== f.played[2])
+  return pawn && f.played[0] !== f.played[2] ? 'p' : null
 }
 
-function explainGood(f: MoveFacts, mover: Color, playedLine: string[], got: number): Explanation | null {
+function explainGood(
+  f: MoveFacts,
+  mover: Color,
+  fenAfter: string,
+  playedLine: string[],
+  got: number,
+): Explanation | null {
   const steps = replay(f.fenBefore, playedLine)
   const first = steps[0]
   if (!first) return null
   const mate = matesIn(f.after, mover)
   const back = mate !== null && isBackRankMate(steps)
   const motif =
-    mate === null ? findMotif(f.fenBefore, steps, mover, { hanging: f.label !== 'Brilliant' }) : null
+    mate === null
+      ? findMotif(f.fenBefore, steps, mover, { hanging: f.label !== 'Brilliant', previous: f.previous })
+      : null
   if (f.label === 'Great' && isRecapture(motif, f)) {
     return explanation(
       'recapture',
@@ -476,6 +542,17 @@ function explainGood(f: MoveFacts, mover: Color, playedLine: string[], got: numb
     )
   }
   if (usable) return fromMotif(usable, 'played', f.fenBefore, playedLine, steps)
+  const endgame = findEndgameTechnique({
+    fenBefore: f.fenBefore,
+    fenAfter,
+    played: f.played,
+    mover,
+    good: true,
+    preferMissed: false,
+    before: f.before,
+    after: f.after,
+  })
+  if (endgame) return endgame
   if (first.promotion) {
     return explanation(
       'material',

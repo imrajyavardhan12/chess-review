@@ -23,6 +23,10 @@ const AGREES: Record<Kind, string[]> = {
   discoveredAttack: ['discoveredAttack', 'doubleCheck'],
   trappedPiece: ['trappedPiece'],
   overloadedDefender: ['overloading', 'capturingDefender', 'deflection'],
+  deflection: ['deflection', 'overloading'],
+  decoy: ['attraction', 'deflection'],
+  interference: ['interference'],
+  zwischenzug: ['intermezzo'],
   backRankMate: ['backRankMate'],
 }
 

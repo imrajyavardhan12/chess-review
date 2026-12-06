@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { explainMove, findMotif, outcome, replay, type Motif, type MoveFacts } from '../src'
+import {
+  explainMove,
+  findMotif,
+  inPawnSquare,
+  oppositionIn,
+  outcome,
+  replay,
+  type Motif,
+  type MoveFacts,
+} from '../src'
 import { isBackRankMate } from '../src/tactics/explain'
 import { trapped } from '../src/tactics/motifs'
 import { Board, staticExchange } from '../src/tactics/board'
@@ -346,5 +355,268 @@ describe('explainMove', () => {
       explainMove(facts({ ...base, label: 'Mistake', after: { cp: -100, mate: null, line: ['g7g8'] } })),
     ).toBeNull()
     expect(explainMove(facts({ ...base, played: 'a1a2', label: 'Mistake' }))).toBeNull() // not a legal move
+  })
+})
+
+describe('extended tactical motifs: deflection, decoy, interference, zwischenzug', () => {
+  it('detects deflection without capture when a defender is driven off a guarded piece', () => {
+    // Bc5 attacks Qe7 (which defends Rd8 diagonally); after Qe6, Rxd8 wins the rook.
+    const fen = '3r2k1/4qpp1/7p/8/1P6/4B3/5PPP/3R2K1 w - - 0 1'
+    const steps = replay(fen, ['e3c5', 'e7e6', 'd1d8'])
+    const m = findMotif(fen, steps, 'w')
+    expect(m).toMatchObject({
+      kind: 'deflection',
+      at: 0,
+      payoff: 2,
+      defender: { type: 'q', square: 'e7' },
+      pulledTo: 'e6',
+      target: { type: 'r', square: 'd8' },
+    })
+
+    const e = explainMove(
+      facts({
+        fenBefore: fen,
+        played: 'e3c5',
+        label: 'Great',
+        before: { cp: 500, mate: null, line: ['e3c5', 'e7e6', 'd1d8'] },
+        after: { cp: 500, mate: null, line: ['e7e6', 'd1d8'] },
+      }),
+    )
+    expect(e).toMatchObject({
+      kind: 'deflection',
+      perspective: 'played',
+      text: 'A deflection: Bc5 Qe6 draws the queen on e7 away from the rook on d8, and Rxd8+ wins it.',
+    })
+  })
+
+  it('does not claim deflection when the capture already won before the defender moved', () => {
+    // Rd8 is completely undefended already; Bc5 Qc7 Rxd8 is not a deflection.
+    const fen = '3r2k1/5pp1/2q4p/8/1P6/4B3/5PPP/3R2K1 w - - 0 1'
+    const steps = replay(fen, ['e3c5', 'c6c7', 'd1d8'])
+    expect(findMotif(fen, steps, 'w', { hanging: false })?.kind).not.toBe('deflection')
+  })
+
+  it('detects a decoy sacrifice that lures the king onto a fork square', () => {
+    // Bxh7+ Kxh7 lures the king to h7 for Ng5+ forking Kh7 and Qe6.
+    const fen = '6k1/5p1p/4q3/8/8/3B1N2/5PPP/6K1 w - - 0 1'
+    const steps = replay(fen, ['d3h7', 'g8h7', 'f3g5', 'h7g7', 'g5e6'])
+    const m = findMotif(fen, steps, 'w')
+    expect(m).toMatchObject({
+      kind: 'decoy',
+      at: 0,
+      payoff: 4,
+      lured: { type: 'k', square: 'g8' },
+      luredTo: 'h7',
+      followUp: 'fork',
+    })
+
+    const e = explainMove(
+      facts({
+        fenBefore: fen,
+        played: 'g1f1',
+        label: 'Miss',
+        before: { cp: 600, mate: null, line: ['d3h7', 'g8h7', 'f3g5', 'h7g7', 'g5e6'] },
+        after: { cp: -500, mate: null, line: ['e6a2'] },
+      }),
+    )
+    expect(e).toMatchObject({
+      kind: 'decoy',
+      perspective: 'missed',
+      text: 'Missed a decoy: Bxh7+ Kxh7 lures the king to h7, setting up a fork with Ng5+.',
+    })
+  })
+
+  it('detects interference when a move blocks a sliding defender from its target', () => {
+    // Rd8 defends Rd5 along the d-file; Nd6 blocks the d-file so Rxd5 wins the rook.
+    const fen = '3r2k1/5ppp/8/3r1N2/8/8/5PPP/3R2K1 w - - 0 1'
+    const steps = replay(fen, ['f5d6', 'g7g6', 'd1d5'])
+    const m = findMotif(fen, steps, 'w')
+    expect(m).toMatchObject({
+      kind: 'interference',
+      at: 0,
+      payoff: 2,
+      interferer: { type: 'n', square: 'd6' },
+      defender: { type: 'r', square: 'd8' },
+      target: { type: 'r', square: 'd5' },
+    })
+
+    const e = explainMove(
+      facts({
+        fenBefore: fen,
+        played: 'g1f1',
+        label: 'Miss',
+        before: { cp: 500, mate: null, line: ['f5d6', 'g7g6', 'd1d5'] },
+        after: { cp: 0, mate: null, line: ['d5d1'] },
+      }),
+    )
+    expect(e).toMatchObject({
+      kind: 'interference',
+      perspective: 'missed',
+      text: 'Missed interference: Nd6 cuts the rook on d8 off from the rook on d5, and Rxd5 wins it.',
+    })
+  })
+
+  it('detects a zwischenzug (in-between check before recapturing) and ignores pointless checks', () => {
+    // Black just took on c3 (...Bxc3); instead of immediate dxc3, Rxe7+ Kf8 dxc3 wins an extra bishop (Re7 defended by Nf5).
+    const fen = 'r3k2r/ppp1bppp/8/5N2/2B5/2b5/PP1P1PPP/R1B1R1K1 w KQkq - 0 1'
+    const steps = replay(fen, ['e1e7', 'e8f8', 'd2c3'])
+    const prev = { uci: 'b4c3', captured: 'n' as const }
+    const m = findMotif(fen, steps, 'w', { hanging: false, previous: prev })
+    expect(m).toMatchObject({
+      kind: 'zwischenzug',
+      at: 0,
+      payoff: 2,
+      intermezzo: { type: 'r', square: 'e7' },
+      recaptureSquare: 'c3',
+    })
+
+    const e = explainMove(
+      facts({
+        fenBefore: fen,
+        played: 'd2c3',
+        label: 'Miss',
+        previous: prev,
+        before: { cp: 500, mate: null, line: ['e1e7', 'e8f8', 'd2c3'] },
+        after: { cp: 100, mate: null, line: ['e8g8'] },
+      }),
+    )
+    expect(e).toMatchObject({
+      kind: 'zwischenzug',
+      perspective: 'missed',
+      text: 'Missed an in-between move: Rxe7+ comes before recapturing with dxc3.',
+    })
+
+    // Pointless check that wins no extra material (Bb5+ c6 dxc3): not a winning zwischenzug.
+    const plain = replay(fen, ['c4b5', 'c7c6', 'd2c3'])
+    expect(findMotif(fen, plain, 'w', { hanging: false, previous: prev })).toBeNull()
+  })
+})
+
+describe('endgame technique: rule of the square and opposition', () => {
+  it('computes the exact rule of the square for both sides to move and starting-rank pawns', () => {
+    // White pawn on a4, Black king on f4: outside with White to move, inside with Black to move.
+    expect(inPawnSquare(new Board('8/8/8/8/P4k2/8/8/7K w - - 0 1'), 'a4', 'w')).toBe(false)
+    expect(inPawnSquare(new Board('8/8/8/8/P4k2/8/8/7K b - - 0 1'), 'a4', 'w')).toBe(true)
+    // Pawn on starting rank a2 (5 moves to a8): Black king on g2 catches with Black to move, not White.
+    expect(inPawnSquare(new Board('8/8/8/8/8/8/P5k1/7K b - - 0 1'), 'a2', 'w')).toBe(true)
+    expect(inPawnSquare(new Board('8/8/8/8/8/8/P5k1/7K w - - 0 1'), 'a2', 'w')).toBe(false)
+  })
+
+  it('explains stepping outside or missing the square of the pawn', () => {
+    // Missed: 1.a5 leaves Black's king on f4 outside the square; 1.Kg2 lets Ke5 catch it.
+    const missed = explainMove(
+      facts({
+        fenBefore: '8/8/8/8/P4k2/8/8/7K w - - 0 1',
+        played: 'h1g2',
+        label: 'Blunder',
+        before: { cp: 700, mate: null, line: ['a4a5', 'f4e5', 'a5a6', 'e5d6', 'a6a7'] },
+        after: { cp: 0, mate: null, line: ['f4e5', 'a4a5', 'e5d6', 'a5a6', 'd6c7'] },
+      }),
+    )
+    expect(missed).toMatchObject({
+      kind: 'squareOfPawn',
+      perspective: 'missed',
+      text: 'Missed the square of the pawn: a5 leaves the king unable to catch the pawn on a5.',
+      squares: ['a5', 'f4'],
+    })
+
+    // Allowed: White's king on e4 steps to f4, leaving the square of Black's pawn on a5.
+    const allowed = explainMove(
+      facts({
+        fenBefore: '7k/8/8/p7/4K3/8/8/8 w - - 0 1',
+        played: 'e4f4',
+        label: 'Blunder',
+        before: { cp: 0, mate: null, line: ['e4d4', 'a5a4', 'd4c4'] },
+        after: { cp: -700, mate: null, line: ['a5a4', 'f4e4', 'a4a3', 'e4d3', 'a3a2'] },
+      }),
+    )
+    expect(allowed).toMatchObject({
+      kind: 'squareOfPawn',
+      perspective: 'allowed',
+      text: 'Leaves the king outside the square of the pawn on a5: after a4, it cannot be caught.',
+      squares: ['a5', 'f4'],
+    })
+
+    // Great move pushing a passed pawn across the square boundary.
+    const played = explainMove(
+      facts({
+        fenBefore: '8/8/8/8/P4k2/8/8/7K w - - 0 1',
+        played: 'a4a5',
+        label: 'Great',
+        before: { cp: 700, mate: null, line: ['a4a5', 'f4e5', 'a5a6'] },
+        after: { cp: 700, mate: null, line: ['f4e5', 'a5a6', 'e5d6'] },
+      }),
+    )
+    expect(played).toMatchObject({
+      kind: 'squareOfPawn',
+      perspective: 'played',
+      squares: ['a5', 'f4'],
+    })
+  })
+
+  it('detects direct and distant opposition and ignores blocked lines', () => {
+    expect(oppositionIn(new Board('4k3/8/4K3/4P3/8/8/8/8 b - - 0 1'))).toEqual({
+      direct: true,
+      holder: 'w',
+    })
+    expect(oppositionIn(new Board('4k3/8/8/8/4K3/4P3/8/8 b - - 0 1'))).toEqual({
+      direct: false,
+      holder: 'w',
+    })
+    // Pawn stands directly between the kings -> not unobstructed opposition.
+    expect(oppositionIn(new Board('4k3/4P3/4K3/8/8/8/8/8 b - - 0 1'))).toBeNull()
+  })
+
+  it('explains missing, giving up, and taking the opposition in king-and-pawn endgames', () => {
+    // Classic K+P vs K: Black must play Ke7 to take direct opposition (draw); Kd7 lets White outflank with Kf6.
+    const missed = explainMove(
+      facts({
+        fenBefore: '4k3/8/8/4K3/4P3/8/8/8 b - - 0 1',
+        played: 'e8d7',
+        label: 'Blunder',
+        before: { cp: 0, mate: null, line: ['e8e7', 'e5d5', 'e7d7'] },
+        after: { cp: 600, mate: null, line: ['e5f6', 'd7e8', 'e4e5'] },
+      }),
+    )
+    expect(missed).toMatchObject({
+      kind: 'opposition',
+      perspective: 'missed',
+      text: 'Missed the opposition: Ke7 keeps the kings opposed.',
+      squares: ['e7', 'e5'],
+    })
+
+    // Giving up opposition: Black plays Kd7?, allowing White to take direct opposition with Kd5.
+    const allowed = explainMove(
+      facts({
+        fenBefore: '4k3/8/8/4K3/3P4/8/8/8 b - - 0 1',
+        played: 'e8d7',
+        label: 'Blunder',
+        before: { cp: 0, mate: null, line: ['e8e7', 'e5d5', 'e7d7'] },
+        after: { cp: 500, mate: null, line: ['e5d5', 'd7e7', 'd5c6'] },
+      }),
+    )
+    expect(allowed).toMatchObject({
+      kind: 'opposition',
+      perspective: 'allowed',
+      text: 'Gives up the opposition: Kd5 takes it instead.',
+      squares: ['d5', 'd7'],
+    })
+
+    // Great move taking the opposition.
+    const played = explainMove(
+      facts({
+        fenBefore: '4k3/8/8/4K3/4P3/8/8/8 b - - 0 1',
+        played: 'e8e7',
+        label: 'Great',
+        before: { cp: 0, mate: null, line: ['e8e7', 'e5d5', 'e7d7'] },
+        after: { cp: 0, mate: null, line: ['e5d5', 'e7d7'] },
+      }),
+    )
+    expect(played).toMatchObject({
+      kind: 'opposition',
+      perspective: 'played',
+      text: 'Takes the opposition with Ke7.',
+      squares: ['e7', 'e5'],
+    })
   })
 })
