@@ -17,8 +17,6 @@ a paid API; anything that would is out of scope.
 
 ## Later
 
-- **Share a review without a server.** Encode a review in the URL fragment (compressed), so a link
-  carries the whole review and nothing is uploaded.
 - **Opening repertoire view.** Where your games leave known theory, and how you score from there.
 - **A multi-threaded engine where the host allows cross-origin isolation**, as an option alongside
   the worker pool.

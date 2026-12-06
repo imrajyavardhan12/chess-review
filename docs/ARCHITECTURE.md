@@ -197,7 +197,6 @@ source pointers with the engine files.
 
 ## Known limits and next steps
 
-- Share links for a review (today a review lives on the device that made it).
 - The browser tests run in Chromium only; Firefox and WebKit are next.
 
 The longer list is in [ROADMAP.md](ROADMAP.md).

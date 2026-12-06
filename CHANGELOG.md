@@ -10,6 +10,11 @@ Proposed in open pull requests; each entry moves here when it is merged.
 
 ### Added
 
+- Serverless share links (`#/share/<token>[?ply=<n>]`): copy a link from any review's Report tab to share
+  the complete review (including move labels, tactic lines, clocks, and optional move deep-link) compressed
+  in the URL fragment with `deflate-raw` (~1.4 KB for a typical 40-move game). Opens instantaneously on any
+  device with zero Stockfish runs and zero server, with a one-click "Save to this device" action
+  ([ADR 0011](docs/adr/0011-share-links.md)).
 - Deterministic single-position evaluation cache in IndexedDB (`evals` store, capped at 2,000 entries) so
   repeated opening positions across batch reviews and Train puzzle verification reuse bit-identical Stockfish
   results without re-searching.

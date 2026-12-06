@@ -92,16 +92,24 @@ export function ReviewPage({
 // Where the explored line goes next.
 const LINE_ARROW = 'rgba(76,127,214,0.8)'
 
-function ReviewView({
+export interface SharedReviewProps {
+  pgn: string
+  saved: boolean
+  onSave: (ply: number) => Promise<void>
+}
+
+export function ReviewView({
   id,
   review,
   me,
   initialPly,
+  shared,
 }: {
   id: string
   review: Review
   me: string | null
   initialPly: number
+  shared?: SharedReviewProps
 }) {
   const mySide: Side | null = !me
     ? null
@@ -116,6 +124,8 @@ function ReviewView({
   const [flipped, setFlipped] = useState(mySide === 'black')
   const [showBest, setShowBest] = useState(false)
   const [tab, setTab] = useState<'moves' | 'report'>('moves')
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   // Moves the user is trying out on the board: never stored, never part of the review.
   const [exploring, setExploring] = useState<Exploration | null>(null)
   // A piece picked up by clicking, waiting for a click on where it goes.
@@ -262,6 +272,38 @@ function ReviewView({
     <>
       <AppHeader active="games" />
       <main className="review page">
+        {shared && (
+          <>
+            <p className="train-focus" role="status">
+              <span>Shared review · carried in the link, nothing was uploaded.</span>
+              {shared.saved ? (
+                <a href={`#/review/${id}${ply > 0 ? `?ply=${ply}` : ''}`}>Saved on this device</a>
+              ) : (
+                <button
+                  className="secondary sm"
+                  disabled={saving}
+                  onClick={() => {
+                    setSaving(true)
+                    setSaveError(null)
+                    void shared
+                      .onSave(ply)
+                      .catch((e: unknown) =>
+                        setSaveError(e instanceof Error ? e.message : 'Could not save this review.'),
+                      )
+                      .finally(() => setSaving(false))
+                  }}
+                >
+                  {saving ? 'Saving…' : 'Save to this device'}
+                </button>
+              )}
+            </p>
+            {saveError && (
+              <p className="error" role="alert">
+                {saveError}
+              </p>
+            )}
+          </>
+        )}
         <div className="title">
           <h1>
             {review.white} vs {review.black}
@@ -488,7 +530,7 @@ function ReviewView({
                   <MoveList review={review} ply={ply} onSelect={goto} />
                 </>
               ) : (
-                <Report review={review} mySide={mySide} goto={goto} id={id} />
+                <Report review={review} mySide={mySide} goto={goto} id={id} ply={ply} shared={shared} />
               )}
             </div>
           </aside>
@@ -1005,11 +1047,15 @@ function Report({
   mySide,
   goto,
   id,
+  ply,
+  shared,
 }: {
   review: Review
   mySide: Side | null
   goto: (p: number) => void
   id: string
+  ply: number
+  shared?: SharedReviewProps
 }) {
   const heads = (
     <tr>
@@ -1090,19 +1136,96 @@ function Report({
         per position.
       </p>
 
-      <h3>Download</h3>
+      <h3>Share &amp; download</h3>
+      <ShareLinkButton id={id} review={review} ply={ply} pgn={shared?.pgn} />
       <p className="downloads">
-        <button className="link" onClick={() => void downloadReview(id, 'pgn')}>
+        <button
+          className="link"
+          onClick={() => void downloadReview(id, 'pgn', shared ? { pgn: shared.pgn, review } : undefined)}
+        >
           Annotated PGN
         </button>{' '}
         <span className="muted">labels, evaluations and clocks, for any chess program</span>
         <br />
-        <button className="link" onClick={() => void downloadReview(id, 'json')}>
+        <button
+          className="link"
+          onClick={() => void downloadReview(id, 'json', shared ? { pgn: shared.pgn, review } : undefined)}
+        >
           Review file
         </button>{' '}
         <span className="muted">to open this review in chessreview on another device</span>
       </p>
-      <RemoveReview id={id} />
+      {(!shared || shared.saved) && <RemoveReview id={id} />}
+    </div>
+  )
+}
+
+function ShareLinkButton({
+  id,
+  review,
+  ply,
+  pgn: directPgn,
+}: {
+  id: string
+  review: Review
+  ply: number
+  pgn?: string
+}) {
+  const [status, setStatus] = useState<string | null>(null)
+  const [fallbackUrl, setFallbackUrl] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const copy = async () => {
+    setBusy(true)
+    setError(null)
+    setStatus(null)
+    setFallbackUrl(null)
+    try {
+      const pgn = directPgn ?? (await (await getReviewService()).stored(id))?.pgn
+      if (!pgn) throw new Error('Could not find this review’s PGN.')
+      const { shareUrlFor } = await import('./services/share')
+      const url = await shareUrlFor(pgn, review, location.href, ply)
+      try {
+        await navigator.clipboard.writeText(url)
+        setStatus(ply > 0 ? 'Link to this move copied.' : 'Share link copied.')
+      } catch {
+        setFallbackUrl(url)
+        setStatus('Link ready to copy below.')
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not create a share link.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="downloads">
+      <button className="link" disabled={busy} onClick={() => void copy()}>
+        {busy ? 'Creating link…' : 'Copy share link'}
+      </button>{' '}
+      <span className="muted">carries the whole review in the URL; nothing is uploaded</span>
+      {status && (
+        <p role="status" className="note muted">
+          {status}
+        </p>
+      )}
+      {fallbackUrl && (
+        <input
+          type="text"
+          readOnly
+          aria-label="Share link"
+          value={fallbackUrl}
+          onFocus={(e) => e.currentTarget.select()}
+          style={{ width: '100%', marginTop: 6 }}
+        />
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

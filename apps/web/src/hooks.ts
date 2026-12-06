@@ -1,4 +1,4 @@
-import { PRESETS, exportJson, exportPgn } from '@chessreview/core'
+import { PRESETS, exportJson, exportPgn, type Review } from '@chessreview/core'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { usePrefs } from './prefs'
 import { getLiveAnalysis, getReviewService, type JobState, type LiveEval } from './services'
@@ -121,11 +121,15 @@ export function useQueue(): {
 }
 
 /** Saves a review as an annotated PGN or as a review file, through the browser's download. */
-export async function downloadReview(id: string, kind: 'pgn' | 'json'): Promise<void> {
-  const stored = await (await getReviewService()).stored(id)
-  if (!stored) return
-  const { review } = stored
-  const text = kind === 'pgn' ? exportPgn(review) : exportJson(id, stored.pgn, review)
+export async function downloadReview(
+  id: string,
+  kind: 'pgn' | 'json',
+  direct?: { pgn: string; review: Review },
+): Promise<void> {
+  const source = direct ?? (await (await getReviewService()).stored(id))
+  if (!source) return
+  const { pgn, review } = source
+  const text = kind === 'pgn' ? exportPgn(review) : exportJson(id, pgn, review)
   const date = /^\d{4}\.\d{2}\.\d{2}$/.test(review.headers.Date ?? '')
     ? review.headers.Date!.replaceAll('.', '-')
     : ''
