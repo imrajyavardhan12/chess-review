@@ -249,6 +249,57 @@
   white-space: nowrap;
   font-size: var(--fs-sm);
 }
+.insights-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-5);
+  margin-bottom: var(--s-5);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
+}
+.rep-card {
+  margin-top: var(--s-7);
+}
+.rep-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.rep-head h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rep-side {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.rep-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.insights .rep th .eco {
+  margin-right: var(--s-2);
+  color: var(--ink-2);
+  font: 500 var(--fs-xs) var(--font-mono);
+}
+.insights .rep td,
+.insights .rep thead th:not(:first-child) {
+  padding-left: var(--s-3);
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .insights .rep .rep-opt {
+    display: none;
+  }
+}
 @media (max-width: 480px) {
   .insights .tally .barcell {
     display: none;

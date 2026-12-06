@@ -13,6 +13,7 @@
 .achart svg,
 .tchart svg {
   display: block;
+  max-width: 100%;
 }
 .achart-grid,
 .tchart-grid {
