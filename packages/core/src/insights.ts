@@ -231,8 +231,10 @@ export function insights(facts: readonly GameFacts[]): Insights {
   }
 }
 
-/** The players in a set of reviews, most games first, for choosing whose insights to show. */
-export function playersIn(reviews: readonly Review[]): Array<{ name: string; games: number }> {
+/** The players in a set of reviews (or lightweight metadata rows), most games first, for choosing whose insights to show. */
+export function playersIn(
+  reviews: readonly Pick<Review, 'white' | 'black'>[],
+): Array<{ name: string; games: number }> {
   const count = new Map<string, { name: string; games: number }>()
   for (const r of reviews) {
     for (const name of [r.white, r.black]) {

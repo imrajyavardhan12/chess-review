@@ -8,6 +8,22 @@ versions are the root `package.json` version. A change to the review rules also 
 
 Proposed in open pull requests; each entry moves here when it is merged.
 
+### Added
+
+- Deterministic single-position evaluation cache in IndexedDB (`evals` store, capped at 2,000 entries) so
+  repeated opening positions across batch reviews and Train puzzle verification reuse bit-identical Stockfish
+  results without re-searching.
+- Full device backup & restore (`Settings → Data → Manage data`): export and restore all reviews and Train
+  spaced-repetition progress as a single `.json` file (merging puzzle attempts without losing newer practice
+  and skipping older-version reviews while preserving puzzles), clear the position cache, or wipe device data.
+- Remove a single stored review from its Report tab (`Remove from this device`).
+
+### Changed
+
+- IndexedDB schema v2 → v3 adds a lightweight `meta` store backfilled automatically on upgrade. The game list,
+  Train player picker, Insights, and puzzle sync now read lightweight metadata and load one review at a time
+  instead of deserializing every full review blob into memory.
+
 ## 0.3.0 - 2026-12-06
 
 ### Added

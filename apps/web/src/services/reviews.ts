@@ -3,6 +3,9 @@ import {
   InvalidPgnError,
   buildReview,
   evaluatePositions,
+  exportBackup,
+  importBackup,
+  mergePuzzle,
   parseGame,
   reviewKey,
   settingsFor,
@@ -11,6 +14,7 @@ import {
   type Review,
 } from '@chessreview/core'
 import { EngineError } from '@chessreview/engine'
+import { cachedEngine } from './eval-cache'
 import { EngineNotInstalled } from './full-engine'
 import type { EngineHost } from './engine-host'
 import { remainingMs } from './eta'
@@ -55,6 +59,8 @@ export class ReviewService {
   private watchers = new Set<() => void>()
   /** How many reviews have finished in this session; lets lists know when to refresh. */
   completed = 0
+  /** Monotonic counter bumped whenever stored reviews or puzzles change (finish, import, delete, restore, clear). */
+  revision = 0
 
   constructor(private deps: ReviewServiceDeps) {}
 
@@ -108,6 +114,7 @@ export class ReviewService {
       summary: summarize(review),
       createdAt: (this.deps.now ?? Date.now)(),
     })
+    this.revision++
     this.track(id, { status: 'done', review })
     this.evictDone()
   }
@@ -141,9 +148,92 @@ export class ReviewService {
     return this.deps.store.summaries(ids)
   }
 
+  /** Lightweight metadata for every stored review (no FENs, PGNs or engine lines). */
+  allMeta() {
+    return this.deps.store.allMeta()
+  }
+
   /** Every review stored on this device. */
   allReviews() {
     return this.deps.store.allReviews()
+  }
+
+  /** Removes one stored review (and cancels it if running). */
+  async deleteReview(id: string): Promise<void> {
+    this.cancel(id)
+    this.jobs.delete(id)
+    await this.deps.store.deleteRequest(id)
+    await this.deps.store.deleteReview(id)
+    this.revision++
+    for (const w of [...this.watchers]) w()
+  }
+
+  /** Counts of reviews, puzzles and cached positions kept on this device. */
+  stats() {
+    return this.deps.store.stats()
+  }
+
+  /** Drops cached single-position engine evaluations without touching reviews or puzzles. */
+  clearEvals() {
+    return this.deps.store.clearEvals()
+  }
+
+  /** Cancels active jobs and removes all locally stored reviews, puzzles, requests and cached evaluations. */
+  async clearAll(): Promise<void> {
+    this.cancelAll()
+    this.jobs.clear()
+    await this.deps.store.clearAll()
+    this.revision++
+    for (const w of [...this.watchers]) w()
+  }
+
+  /** Exports every stored review and Train puzzle on this device as a portable JSON backup. */
+  async exportDeviceBackup(): Promise<string> {
+    const [reviews, puzzles] = await Promise.all([this.deps.store.allReviews(), this.deps.store.allPuzzles()])
+    const now = (this.deps.now ?? Date.now)()
+    return exportBackup(
+      reviews.map((r) => ({ id: r.id, pgn: r.pgn, review: r.review, createdAt: r.createdAt })),
+      puzzles,
+      new Date(now).toISOString(),
+    )
+  }
+
+  /** Validates and merges a backup file into local storage without losing newer puzzle progress. */
+  async restoreDeviceBackup(
+    text: string,
+  ): Promise<{ reviews: number; puzzles: number; skippedReviews: number }> {
+    const imported = await importBackup(text)
+    if (imported.reviews.length > 0) {
+      await this.deps.store.putReviews(
+        imported.reviews.map((r) => ({
+          id: r.id,
+          pgn: r.pgn,
+          review: r.review,
+          summary: summarize(r.review),
+          createdAt: r.createdAt,
+        })),
+      )
+      for (const r of imported.reviews) {
+        if (this.jobs.get(r.id)?.state.status !== 'running') this.jobs.delete(r.id)
+      }
+    }
+    if (imported.puzzles.length > 0) {
+      const localById = new Map((await this.deps.store.allPuzzles()).map((p) => [p.id, p]))
+      const merged: typeof imported.puzzles = []
+      for (const incoming of imported.puzzles) {
+        const next = mergePuzzle(localById.get(incoming.id), incoming)
+        localById.set(incoming.id, next)
+        merged.push(next)
+      }
+      await this.deps.store.putPuzzles(merged)
+    }
+    this.revision++
+    for (const w of [...this.watchers]) w()
+    return {
+      reviews: imported.reviews.length,
+      puzzles: imported.puzzles.length,
+      skippedReviews: imported.skippedReviews,
+    }
   }
 
   /** Makes sure the review for `id` is running, finished or known to be missing, and returns its state. */
@@ -223,6 +313,7 @@ export class ReviewService {
     job.state = state
     if (state.status === 'done') {
       this.completed++
+      this.revision++
       this.touch(id, job)
     }
     for (const l of [...job.listeners]) l(state)
@@ -262,7 +353,7 @@ export class ReviewService {
       const book = await this.deps.loadBook()
       const host = await this.deps.engine(engineId)
       const records = await host.use((engine) =>
-        evaluatePositions(game, engine, settings, {
+        evaluatePositions(game, cachedEngine(engine, this.deps.store, engineId, settings.hashMb), settings, {
           signal: job.controller.signal,
           onProgress: (done, total) => {
             if (done === 1) firstStepAt = now()

@@ -19,5 +19,6 @@ export * from './insights'
 export * from './clock'
 
 export * from './exchange'
+export * from './backup'
 export * from './puzzles'
 export * from './train'

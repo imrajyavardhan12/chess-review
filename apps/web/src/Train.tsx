@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chessboard } from 'react-chessboard'
 import { AppHeader } from './AppHeader'
 import { lineMoves, targets } from './explore'
-import { useAsync } from './hooks'
+import { useAsync, useQueue } from './hooks'
 import { tacticName, tacticTopic } from './insight-facts'
 import { NAMED_PIECES, isLight, reducedMotion } from './pieces'
 import { BOARDS, rememberedPlayer, usePrefs } from './prefs'
@@ -43,8 +43,9 @@ export function TrainPage({
   perspective: PuzzlePerspective | null
   player: string | null
 }) {
-  const stored = useAsync('all', async () => (await getReviewService()).allReviews())
-  const players = useMemo(() => playersIn((stored.value ?? []).map((s) => s.review)), [stored.value])
+  const queue = useQueue()
+  const stored = useAsync(`meta|${queue.revision}`, async () => (await getReviewService()).allMeta())
+  const players = useMemo(() => playersIn(stored.value ?? []), [stored.value])
   const [chosen, setChosen] = useState<string | null>(null)
   const named = (name: string | null) => players.find((p) => p.name.toLowerCase() === name?.toLowerCase())
   const player = chosen ?? named(asked)?.name ?? named(rememberedPlayer())?.name ?? players[0]?.name ?? null

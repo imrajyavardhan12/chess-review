@@ -1,0 +1,171 @@
+import { ReviewFileError, validateReviewEntry } from './exchange'
+import { ANALYSIS_VERSION } from './rules'
+import { BOX_DAYS, type PuzzlePerspective, type PuzzleRecord } from './train'
+import { LABELS, PHASES, type Label, type Phase, type Review } from './types'
+
+export interface BackupReviewEntry {
+  id: string
+  pgn: string
+  review: Review
+  createdAt: number
+}
+
+/** Portable device backup carrying both stored reviews and Train spaced-repetition progress. */
+export interface DeviceBackup {
+  format: 'chessreview-backup'
+  version: 1
+  exportedAt: string
+  reviews: BackupReviewEntry[]
+  puzzles: PuzzleRecord[]
+}
+
+export interface ImportedBackup {
+  reviews: BackupReviewEntry[]
+  puzzles: PuzzleRecord[]
+  /** Reviews skipped because they were created under an older analysis version. */
+  skippedReviews: number
+}
+
+export function exportBackup(
+  reviews: readonly BackupReviewEntry[],
+  puzzles: readonly PuzzleRecord[],
+  exportedAt: string,
+): string {
+  const file: DeviceBackup = {
+    format: 'chessreview-backup',
+    version: 1,
+    exportedAt,
+    reviews: [...reviews],
+    puzzles: [...puzzles],
+  }
+  return JSON.stringify(file)
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+const isStr = (v: unknown): v is string => typeof v === 'string'
+
+function validatePuzzleRecord(raw: unknown, index: number): PuzzleRecord {
+  const fail = (why: string): never => {
+    throw new ReviewFileError(`That backup file can’t be used: puzzle ${index + 1} ${why}.`)
+  }
+  if (!isObj(raw)) return fail('is malformed')
+  for (const k of ['id', 'player', 'gameId', 'opponent'] as const) {
+    if (!isStr(raw[k])) return fail(`is missing ${k}`)
+  }
+  if (raw.date !== null && !isStr(raw.date)) return fail('has an invalid date')
+  if (raw.tactic !== null && !isStr(raw.tactic)) return fail('has an invalid tactic')
+  if (
+    raw.perspective !== undefined &&
+    raw.perspective !== null &&
+    raw.perspective !== 'allowed' &&
+    raw.perspective !== 'missed'
+  ) {
+    return fail('has an invalid tactic side')
+  }
+  const cw = raw.checkedWith
+  if (!isObj(cw) || !isInt(cw.depth) || cw.depth <= 0 || !isInt(cw.nodes) || cw.nodes <= 0) {
+    return fail('has invalid check settings')
+  }
+  const pr = raw.progress
+  if (
+    !isObj(pr) ||
+    !isInt(pr.box) ||
+    pr.box < 0 ||
+    pr.box >= BOX_DAYS.length ||
+    !isNum(pr.due) ||
+    pr.due < 0 ||
+    !isInt(pr.attempts) ||
+    pr.attempts < 0 ||
+    !isInt(pr.solved) ||
+    pr.solved < 0 ||
+    pr.solved > pr.attempts ||
+    (pr.lastAt !== null && !isNum(pr.lastAt))
+  ) {
+    return fail('has malformed progress')
+  }
+  if (raw.puzzle !== null) {
+    const p = raw.puzzle
+    if (!isObj(p)) return fail('has a malformed position')
+    if (!isInt(p.moveIndex) || p.moveIndex < 0) return fail('has an invalid move index')
+    for (const k of ['fen', 'solution', 'solutionSan', 'playedUci', 'playedSan'] as const) {
+      if (!isStr(p[k])) return fail(`is missing ${k}`)
+    }
+    if (p.color !== 'w' && p.color !== 'b') return fail('has an invalid color')
+    if (!Array.isArray(p.line) || !p.line.every(isStr)) return fail('has an invalid solution line')
+    if (!LABELS.includes(p.label as Label)) return fail('has an unknown label')
+    if (!PHASES.includes(p.phase as Phase)) return fail('has an unknown phase')
+    for (const k of ['loss', 'winBefore', 'bestWin', 'gap'] as const) {
+      if (!isNum(p[k])) return fail(`has an invalid ${k}`)
+    }
+  }
+  return raw as unknown as PuzzleRecord
+}
+
+/**
+ * Validates an untrusted full-device backup file. Reviews made with an older `ANALYSIS_VERSION`
+ * are skipped rather than rejecting the whole file, so Train puzzles still restore cleanly.
+ */
+export async function importBackup(text: string): Promise<ImportedBackup> {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new ReviewFileError('That file is not a chessreview backup (it is not JSON).')
+  }
+  const fail = (why: string): never => {
+    throw new ReviewFileError(`That backup file can’t be used: ${why}.`)
+  }
+  if (!isObj(raw) || raw.format !== 'chessreview-backup') return fail('it is not a chessreview backup')
+  if (raw.version !== 1) return fail('it comes from a newer version of chessreview')
+  if (!Array.isArray(raw.reviews) || !Array.isArray(raw.puzzles)) return fail('it is incomplete')
+
+  const reviews: BackupReviewEntry[] = []
+  let skippedReviews = 0
+  for (const [i, entry] of raw.reviews.entries()) {
+    if (!isObj(entry)) return fail(`review ${i + 1} is malformed`)
+    if (
+      isObj(entry.review) &&
+      isInt(entry.review.schemaVersion) &&
+      entry.review.schemaVersion >= 1 &&
+      entry.review.schemaVersion < ANALYSIS_VERSION
+    ) {
+      skippedReviews++
+      continue
+    }
+    if (!isNum(entry.createdAt) || entry.createdAt < 0)
+      return fail(`review ${i + 1} has an invalid timestamp`)
+    const checked = await validateReviewEntry(entry.id, entry.pgn, entry.review, `Review ${i + 1} in backup`)
+    reviews.push({ ...checked, createdAt: entry.createdAt })
+  }
+
+  const puzzles = raw.puzzles.map((p, i) => validatePuzzleRecord(p, i))
+  return { reviews, puzzles, skippedReviews }
+}
+
+const isResolvedSide = (p: PuzzleRecord['perspective']): p is PuzzlePerspective =>
+  p === 'allowed' || p === 'missed'
+
+/**
+ * Merges a restored puzzle record with an existing local one so restoring a backup never wipes
+ * newer practice progress. Keeps whichever has more attempts (or newer `lastAt` on tie).
+ */
+export function mergePuzzle(local: PuzzleRecord | undefined, incoming: PuzzleRecord): PuzzleRecord {
+  if (!local) return incoming
+  if (local.puzzle === null && incoming.puzzle !== null) return incoming
+  if (local.puzzle !== null && incoming.puzzle === null) return local
+
+  const takeIncoming =
+    incoming.progress.attempts > local.progress.attempts ||
+    (incoming.progress.attempts === local.progress.attempts &&
+      (incoming.progress.lastAt ?? 0) > (local.progress.lastAt ?? 0))
+
+  const winner = takeIncoming ? incoming : local
+  const other = takeIncoming ? local : incoming
+  if (winner.perspective === undefined && isResolvedSide(other.perspective)) {
+    return { ...winner, perspective: other.perspective }
+  }
+  return winner
+}

@@ -101,31 +101,26 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const isStr = (v: unknown): v is string => typeof v === 'string'
 
 /**
- * Reads an exported review back, checking everything it can, because the file is untrusted: the
- * format, the analysis version, that the review describes the PGN it came with, every field's type,
- * and that the id is the one the review's own settings give. Throws ReviewFileError with a reason.
+ * Validates an untrusted review record against its PGN and recomputes its id.
+ * Shared by single-review import (`importJson`) and full-device backup restore (`importBackup`).
  */
-export async function importJson(text: string): Promise<{ id: string; pgn: string; review: Review }> {
-  let raw: unknown
-  try {
-    raw = JSON.parse(text)
-  } catch {
-    throw new ReviewFileError('That file is not a chessreview review (it is not JSON).')
-  }
+export async function validateReviewEntry(
+  rawId: unknown,
+  rawPgn: unknown,
+  rawReview: unknown,
+  label = 'That review file',
+): Promise<{ id: string; pgn: string; review: Review }> {
   const fail = (why: string): never => {
-    throw new ReviewFileError(`That review file can’t be used: ${why}.`)
+    throw new ReviewFileError(`${label} can’t be used: ${why}.`)
   }
-  if (!isObj(raw) || raw.format !== 'chessreview-review') fail('it is not a chessreview review')
-  const f = raw as Record<string, unknown>
-  if (f.version !== 1) fail('it comes from a newer version of chessreview')
-  if (!isStr(f.pgn) || !isObj(f.review)) fail('it is incomplete')
-  const r = f.review as Record<string, unknown>
+  if (!isStr(rawPgn) || !isObj(rawReview)) fail('it is incomplete')
+  const r = rawReview as Record<string, unknown>
   if (r.schemaVersion !== ANALYSIS_VERSION) {
     fail(
       `it was made with older analysis rules (version ${String(r.schemaVersion)}); review the game again instead`,
     )
   }
-  const pgn = f.pgn as string
+  const pgn = rawPgn as string
   let game
   try {
     game = parseGame(pgn)
@@ -202,6 +197,27 @@ export async function importJson(text: string): Promise<{ id: string; pgn: strin
     fail('its totals are malformed')
   const review = r as unknown as Review
   const id = await reviewKey(pgn, review.settings)
-  if (f.id !== id) fail('its id does not match its game and settings')
+  if (rawId !== id) fail('its id does not match its game and settings')
   return { id, pgn, review }
+}
+
+/**
+ * Reads an exported review back, checking everything it can, because the file is untrusted: the
+ * format, the analysis version, that the review describes the PGN it came with, every field's type,
+ * and that the id is the one the review's own settings give. Throws ReviewFileError with a reason.
+ */
+export async function importJson(text: string): Promise<{ id: string; pgn: string; review: Review }> {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new ReviewFileError('That file is not a chessreview review (it is not JSON).')
+  }
+  const fail = (why: string): never => {
+    throw new ReviewFileError(`That review file can’t be used: ${why}.`)
+  }
+  if (!isObj(raw) || raw.format !== 'chessreview-review') fail('it is not a chessreview review')
+  const f = raw as Record<string, unknown>
+  if (f.version !== 1) fail('it comes from a newer version of chessreview')
+  return validateReviewEntry(f.id, f.pgn, f.review)
 }

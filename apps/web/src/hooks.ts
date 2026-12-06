@@ -87,18 +87,28 @@ export function useLiveEval(fen: string | null): {
   return { live: r.loading ? undefined : r.value, last: r.value, thinking: r.loading, error: r.error }
 }
 
-/** Reviews running or waiting, and how many have finished this session; updates as they progress. */
-export function useQueue(): { active: ReturnType<ReviewService['active']>; completed: number } {
-  const [state, setState] = useState<{ active: ReturnType<ReviewService['active']>; completed: number }>({
+/** Reviews running or waiting, and how many have finished/changed this session; updates as they progress. */
+export function useQueue(): {
+  active: ReturnType<ReviewService['active']>
+  completed: number
+  revision: number
+} {
+  const [state, setState] = useState<{
+    active: ReturnType<ReviewService['active']>
+    completed: number
+    revision: number
+  }>({
     active: [],
     completed: 0,
+    revision: 0,
   })
   useEffect(() => {
     let off: () => void = () => undefined
     let stale = false
     void getReviewService().then((service) => {
       if (stale) return
-      const update = () => setState({ active: service.active(), completed: service.completed })
+      const update = () =>
+        setState({ active: service.active(), completed: service.completed, revision: service.revision })
       off = service.onChange(update)
       update()
     })

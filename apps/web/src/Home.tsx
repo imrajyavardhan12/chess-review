@@ -291,9 +291,9 @@ export function Home() {
     ? `${query.source}|${query.user}|${query.month ?? ''}|${query.count ?? ''}|${query.refresh ?? ''}`
     : null
   const remote = useAsync(remoteKey, () => fetchRemoteGames(query!, remoteKey!))
-  // Local summary lookup re-runs cheaply from IndexedDB when remote data arrives, or preset/engine/queue change.
+  // Local summary lookup re-runs cheaply from IndexedDB when remote data arrives, or preset/engine/storage change.
   const games = useAsync(
-    remote.value ? `${remote.value.key}|${preset}|${engineId}|${queue.completed}` : null,
+    remote.value ? `${remote.value.key}|${preset}|${engineId}|${queue.revision}` : null,
     () => attachSummaries(remote.value!, preset, engineId),
   )
   const data = games.value

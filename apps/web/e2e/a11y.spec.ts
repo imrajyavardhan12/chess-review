@@ -51,6 +51,9 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Settings' }).click()
       await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
       await expectAccessible(page, 'settings panel')
+      await page.getByRole('button', { name: 'Manage data' }).click()
+      await expect(page.getByRole('dialog', { name: 'Your data on this device' })).toBeVisible()
+      await expectAccessible(page, 'data dialog')
     })
 
     test('the error and progress screens have no WCAG A/AA violations', async ({ page }) => {

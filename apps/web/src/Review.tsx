@@ -22,7 +22,7 @@ import { TimeChart } from './TimeChart'
 import { ERRORS, META, ORDER, evalText, isKeyMoment, isNotable } from './labels'
 import { BOARDS, usePrefs } from './prefs'
 import { NAMED_PIECES, isLight, reducedMotion } from './pieces'
-import type { LiveEval } from './services'
+import { getReviewService, type LiveEval } from './services'
 import { AppHeader } from './AppHeader'
 import { overlayFor } from './tactics'
 import { describePosition } from './describe'
@@ -1102,7 +1102,34 @@ function Report({
         </button>{' '}
         <span className="muted">to open this review in chessreview on another device</span>
       </p>
+      <RemoveReview id={id} />
     </div>
+  )
+}
+
+function RemoveReview({ id }: { id: string }) {
+  const [confirm, setConfirm] = useState(false)
+  const remove = async () => {
+    await (await getReviewService()).deleteReview(id)
+    location.hash = '#/'
+  }
+  return (
+    <p className="note">
+      {confirm ? (
+        <>
+          <button className="link" onClick={() => void remove()}>
+            Confirm remove
+          </button>{' '}
+          <button className="link muted" onClick={() => setConfirm(false)}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <button className="link muted" onClick={() => setConfirm(true)}>
+          Remove from this device
+        </button>
+      )}
+    </p>
   )
 }
 
