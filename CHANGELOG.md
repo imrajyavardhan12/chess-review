@@ -8,7 +8,7 @@ versions are the root `package.json` version. A change to the review rules also 
 
 Proposed in open pull requests; each entry moves here when it is merged.
 
-## 0.4.0 - 2026-12-06
+## 0.4.0 - 2026-12-07
 
 ### Added
 
@@ -36,8 +36,9 @@ Proposed in open pull requests; each entry moves here when it is merged.
 ### Changed
 
 - Lazy-loaded the Review and Share routes alongside Insights and Train (plus `sideEffects: false` on
-  `@chessreview/core` and lazy `PuzzleService`), cutting the initial entry script from 144.6 KB to
-  104.4 KB gzip (-28%) and tightening the entry bundle budget from 145 KB to 120 KB gzip.
+  `@chessreview/core`, lazy `PuzzleService`, and a route error boundary for failed chunk loads), cutting
+  the initial entry script from 144.6 KB to 104.5 KB gzip (-28%) and tightening the entry bundle budget
+  from 145 KB to 120 KB gzip.
 - IndexedDB schema v2 → v3 adds a lightweight `meta` store backfilled automatically on upgrade. The game list,
   Train player picker, Insights, and puzzle sync now read lightweight metadata and load one review at a time
   instead of deserializing every full review blob into memory.
