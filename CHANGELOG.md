@@ -37,7 +37,7 @@ Proposed in open pull requests; each entry moves here when it is merged.
 
 - Lazy-loaded the Review and Share routes alongside Insights and Train (plus `sideEffects: false` on
   `@chessreview/core`, lazy `PuzzleService`, and a route error boundary for failed chunk loads), cutting
-  the initial entry script from 144.6 KB to 104.5 KB gzip (-28%) and tightening the entry bundle budget
+  the initial entry script from 144.6 KB to 104.7 KB gzip (-28%) and tightening the entry bundle budget
   from 145 KB to 120 KB gzip.
 - IndexedDB schema v2 → v3 adds a lightweight `meta` store backfilled automatically on upgrade. The game list,
   Train player picker, Insights, and puzzle sync now read lightweight metadata and load one review at a time
