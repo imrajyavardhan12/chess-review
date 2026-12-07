@@ -1,5 +1,6 @@
 import type { PuzzlePerspective } from '@chessreview/core'
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
+import { AppHeader } from './AppHeader'
 import { Home } from './Home'
 import { applyUpdate, useUpdateReady } from './offline'
 
@@ -8,6 +9,38 @@ const ReviewPage = lazy(() => import('./Review').then((m) => ({ default: m.Revie
 const SharePage = lazy(() => import('./Share').then((m) => ({ default: m.SharePage })))
 const InsightsPage = lazy(() => import('./Insights').then((m) => ({ default: m.InsightsPage })))
 const TrainPage = lazy(() => import('./Train').then((m) => ({ default: m.TrainPage })))
+
+/** Catches failed lazy route loads (e.g. deploy chunk mismatch or offline blip) instead of showing a blank page. */
+class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  override render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <>
+        <AppHeader />
+        <main className="page narrow">
+          <p className="error" role="alert">
+            Could not load this page. A new version may have been deployed, or the connection dropped while
+            loading it.
+          </p>
+          <p>
+            <button type="button" className="primary" onClick={() => location.reload()}>
+              Reload
+            </button>{' '}
+            <a className="ghost" href="#/">
+              Back to your games
+            </a>
+          </p>
+        </main>
+      </>
+    )
+  }
+}
 
 function parsePly(raw: string | null): number {
   const n = raw !== null && /^\d+$/.test(raw) ? Number(raw) : 0
@@ -70,25 +103,27 @@ export function App() {
           </button>
         </p>
       )}
-      {hash === '#/insights' ? (
-        <Suspense fallback={null}>
-          <InsightsPage />
-        </Suspense>
-      ) : hash === '#/train' || hash.startsWith('#/train?') ? (
-        <Suspense fallback={null}>
-          <TrainPage {...trainFocus(hash)} />
-        </Suspense>
-      ) : share ? (
-        <Suspense fallback={null}>
-          <SharePage token={share.token} initialPly={share.ply} />
-        </Suspense>
-      ) : route ? (
-        <Suspense fallback={null}>
-          <ReviewPage id={route.id} me={route.me} initialPly={route.ply} />
-        </Suspense>
-      ) : (
-        <Home />
-      )}
+      <RouteErrorBoundary key={hash}>
+        {hash === '#/insights' ? (
+          <Suspense fallback={null}>
+            <InsightsPage />
+          </Suspense>
+        ) : hash === '#/train' || hash.startsWith('#/train?') ? (
+          <Suspense fallback={null}>
+            <TrainPage {...trainFocus(hash)} />
+          </Suspense>
+        ) : share ? (
+          <Suspense fallback={null}>
+            <SharePage token={share.token} initialPly={share.ply} />
+          </Suspense>
+        ) : route ? (
+          <Suspense fallback={null}>
+            <ReviewPage id={route.id} me={route.me} initialPly={route.ply} />
+          </Suspense>
+        ) : (
+          <Home />
+        )}
+      </RouteErrorBoundary>
     </>
   )
 }

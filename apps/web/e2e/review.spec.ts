@@ -285,3 +285,17 @@ test('filters the game list by result and by whether it is reviewed', async ({ p
   await filter(/^All/).click()
   await expect(page.locator('.gamerow')).toHaveCount(2)
 })
+
+test('recovers cleanly with a reload prompt when a lazy route chunk fails to load', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByLabel('chess.com username')).toBeVisible()
+
+  await page.route('**/assets/Review-*.js', (route) => route.abort('failed'))
+  await page.goto('/#/review/0123456789abcdef')
+  await expect(page.getByRole('alert')).toContainText('Could not load this page.')
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
+
+  // Navigating back to games clears the route error boundary.
+  await page.getByRole('link', { name: 'Back to your games' }).click()
+  await expect(page.getByLabel('chess.com username')).toBeVisible()
+})
