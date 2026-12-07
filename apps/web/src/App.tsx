@@ -10,23 +10,32 @@ const SharePage = lazy(() => import('./Share').then((m) => ({ default: m.SharePa
 const InsightsPage = lazy(() => import('./Insights').then((m) => ({ default: m.InsightsPage })))
 const TrainPage = lazy(() => import('./Train').then((m) => ({ default: m.TrainPage })))
 
-/** Catches failed lazy route loads (e.g. deploy chunk mismatch or offline blip) instead of showing a blank page. */
-class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  override state = { failed: false }
+/** True when an error came from a failed dynamic import / chunk load rather than a render bug. */
+function isChunkLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+  return /ChunkLoadError|dynamically imported module|Importing a module script failed|Failed to fetch/i.test(
+    msg,
+  )
+}
 
-  static getDerivedStateFromError() {
-    return { failed: true }
+/** Catches failed lazy route loads or unexpected render errors instead of showing a blank page. */
+class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: 'chunk' | 'render' | null }> {
+  override state: { error: 'chunk' | 'render' | null } = { error: null }
+
+  static getDerivedStateFromError(err: unknown) {
+    return { error: isChunkLoadError(err) ? 'chunk' : 'render' }
   }
 
   override render() {
-    if (!this.state.failed) return this.props.children
+    if (!this.state.error) return this.props.children
     return (
       <>
         <AppHeader />
         <main className="page narrow">
           <p className="error" role="alert">
-            Could not load this page. A new version may have been deployed, or the connection dropped while
-            loading it.
+            {this.state.error === 'chunk'
+              ? 'Could not load this page. A new version may have been deployed, or the connection dropped while loading it.'
+              : 'Something went wrong displaying this page. Reload to try again.'}
           </p>
           <p>
             <button type="button" className="primary" onClick={() => location.reload()}>
@@ -40,6 +49,20 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: bo
       </>
     )
   }
+}
+
+/** Minimal shell shown while a lazy route chunk is downloaded on a cold open. */
+function RouteLoading() {
+  return (
+    <>
+      <AppHeader />
+      <main className="page narrow">
+        <p className="muted" role="status">
+          Loading…
+        </p>
+      </main>
+    </>
+  )
 }
 
 function parsePly(raw: string | null): number {
@@ -104,25 +127,19 @@ export function App() {
         </p>
       )}
       <RouteErrorBoundary key={hash}>
-        {hash === '#/insights' ? (
-          <Suspense fallback={null}>
+        <Suspense fallback={<RouteLoading />}>
+          {hash === '#/insights' ? (
             <InsightsPage />
-          </Suspense>
-        ) : hash === '#/train' || hash.startsWith('#/train?') ? (
-          <Suspense fallback={null}>
+          ) : hash === '#/train' || hash.startsWith('#/train?') ? (
             <TrainPage {...trainFocus(hash)} />
-          </Suspense>
-        ) : share ? (
-          <Suspense fallback={null}>
+          ) : share ? (
             <SharePage token={share.token} initialPly={share.ply} />
-          </Suspense>
-        ) : route ? (
-          <Suspense fallback={null}>
+          ) : route ? (
             <ReviewPage id={route.id} me={route.me} initialPly={route.ply} />
-          </Suspense>
-        ) : (
-          <Home />
-        )}
+          ) : (
+            <Home />
+          )}
+        </Suspense>
       </RouteErrorBoundary>
     </>
   )
