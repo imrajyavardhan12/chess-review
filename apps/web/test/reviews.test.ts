@@ -436,7 +436,7 @@ describe('ReviewService', () => {
     }
     await second.store.putPuzzles([newerLocal])
     const res = await second.service.restoreDeviceBackup(backupText)
-    expect(res).toEqual({ reviews: 1, puzzles: 1, skippedReviews: 0 })
+    expect(res).toEqual({ reviews: 1, puzzles: 1, rebuiltReviews: 0, skippedReviews: 0 })
     expect((await second.store.getReview(id))?.review.white).toBe('Ann')
     expect((await second.store.allPuzzles())[0]?.progress.attempts).toBe(5)
   })

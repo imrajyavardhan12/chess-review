@@ -1,7 +1,8 @@
 import type { OpeningBook } from './book'
 import { parseGame } from './pgn'
+import { cpFromWinPercent } from './rebuild'
 import { buildReview } from './review'
-import { ANALYSIS_VERSION, MATE_CP, PV_PLIES } from './rules'
+import { ANALYSIS_VERSION, MIN_REBUILD_VERSION, PV_PLIES } from './rules'
 import { reviewKey } from './settings'
 import type { EngineRecord, Review, ReviewSettings } from './types'
 import { winPercent } from './winchance'
@@ -35,15 +36,7 @@ export class ShareLinkError extends Error {
   override name = 'ShareLinkError'
 }
 
-const WIN_K = 0.00368208
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/
-
-/** Inverse of `winPercent(cp)` so a stored `gap` reconstructs the exact runner-up score. */
-function cpFromWinPercent(w: number): number {
-  if (w <= 1e-9) return -MATE_CP
-  if (w >= 100 - 1e-9) return MATE_CP
-  return Math.log(w / (100 - w)) / WIN_K
-}
 
 /** Extracts the minimal payload needed to reconstruct `review` deterministically on another device. */
 export function packSharePayload(pgn: string, review: Review): SharePayload {
@@ -97,12 +90,11 @@ export async function unpackSharePayload(
   if (!isObj(raw)) return fail('the link data is malformed')
   if (raw.v !== 1) return fail('it comes from a newer version of chessreview')
   if (!isInt(raw.av)) return fail('its analysis version is missing')
-  if (raw.av !== ANALYSIS_VERSION) {
-    return fail(
-      raw.av < ANALYSIS_VERSION
-        ? `it was made with older analysis rules (version ${raw.av})`
-        : `it comes from a newer version of chessreview (rules version ${raw.av})`,
-    )
+  if (raw.av > ANALYSIS_VERSION) {
+    return fail(`it comes from a newer version of chessreview (rules version ${raw.av})`)
+  }
+  if (raw.av < MIN_REBUILD_VERSION) {
+    return fail(`it was made with older analysis rules (version ${raw.av})`)
   }
   if (!isStr(raw.p) || !raw.p.trim()) return fail('its PGN is missing')
   let game

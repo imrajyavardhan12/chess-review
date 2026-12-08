@@ -201,8 +201,8 @@ export class ReviewService {
   /** Validates and merges a backup file into local storage without losing newer puzzle progress. */
   async restoreDeviceBackup(
     text: string,
-  ): Promise<{ reviews: number; puzzles: number; skippedReviews: number }> {
-    const imported = await importBackup(text)
+  ): Promise<{ reviews: number; puzzles: number; rebuiltReviews: number; skippedReviews: number }> {
+    const imported = await importBackup(text, this.deps.loadBook)
     if (imported.reviews.length > 0) {
       await this.deps.store.putReviews(
         imported.reviews.map((r) => ({
@@ -232,6 +232,7 @@ export class ReviewService {
     return {
       reviews: imported.reviews.length,
       puzzles: imported.puzzles.length,
+      rebuiltReviews: imported.rebuiltReviews,
       skippedReviews: imported.skippedReviews,
     }
   }

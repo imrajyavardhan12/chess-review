@@ -59,8 +59,12 @@ export function DataDialog({ onClose, onChanged }: { onClose: () => void; onChan
     try {
       const res = await (await getReviewService()).restoreDeviceBackup(await file.text())
       clearFactsCache()
-      const skipped = res.skippedReviews ? ` (${plural(res.skippedReviews, 'older review')} skipped)` : ''
-      setNotice(`Restored ${plural(res.reviews, 'review')} and ${plural(res.puzzles, 'puzzle')}${skipped}.`)
+      const notes = [
+        res.rebuiltReviews ? `${plural(res.rebuiltReviews, 'older review')} updated to current rules` : '',
+        res.skippedReviews ? `${plural(res.skippedReviews, 'pre-v4 review')} skipped` : '',
+      ].filter(Boolean)
+      const detail = notes.length ? ` (${notes.join(', ')})` : ''
+      setNotice(`Restored ${plural(res.reviews, 'review')} and ${plural(res.puzzles, 'puzzle')}${detail}.`)
       bump()
     } catch (e) {
       setError(e instanceof ReviewFileError || e instanceof Error ? e.message : 'Could not restore backup.')

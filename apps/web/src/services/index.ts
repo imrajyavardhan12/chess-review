@@ -29,7 +29,7 @@ async function engineHost(id: string): Promise<EngineHost> {
 
 /** The app-wide review service, created on first use. */
 export function getReviewService(): Promise<ReviewService> {
-  service ??= (store ??= openStore()).then((store) => {
+  service ??= (store ??= openStore(loadBook)).then((store) => {
     const s = new ReviewService({ store, engine: engineHost, loadBook, engineId: ENGINE_ID })
     // Reviews left unfinished last time (a batch, a closed tab) carry on in the background.
     void s.resumePending()
@@ -40,7 +40,7 @@ export function getReviewService(): Promise<ReviewService> {
 
 /** The app-wide puzzle service. It shares the review store and the shipped engine (with deterministic eval caching). */
 export function getPuzzleService(): Promise<PuzzleService> {
-  return (puzzles ??= Promise.all([(store ??= openStore()), import('./puzzles')]).then(
+  return (puzzles ??= Promise.all([(store ??= openStore(loadBook)), import('./puzzles')]).then(
     ([s, { PuzzleService }]) =>
       new PuzzleService({
         store: s,

@@ -1,5 +1,6 @@
+import type { OpeningBook } from './book'
 import { ReviewFileError, validateReviewEntry } from './exchange'
-import { ANALYSIS_VERSION } from './rules'
+import { ANALYSIS_VERSION, MIN_REBUILD_VERSION } from './rules'
 import { BOX_DAYS, type PuzzlePerspective, type PuzzleRecord } from './train'
 import { LABELS, PHASES, type Label, type Phase, type Review } from './types'
 
@@ -22,7 +23,9 @@ export interface DeviceBackup {
 export interface ImportedBackup {
   reviews: BackupReviewEntry[]
   puzzles: PuzzleRecord[]
-  /** Reviews skipped because they were created under an older analysis version. */
+  /** Reviews rebuilt in place from an older v4+ analysis version under current rules. */
+  rebuiltReviews: number
+  /** Reviews skipped because they came from a pre-v4 analysis version without engine lines. */
   skippedReviews: number
 }
 
@@ -105,10 +108,15 @@ function validatePuzzleRecord(raw: unknown, index: number): PuzzleRecord {
 }
 
 /**
- * Validates an untrusted full-device backup file. Reviews made with an older `ANALYSIS_VERSION`
- * are skipped rather than rejecting the whole file, so Train puzzles still restore cleanly.
+ * Validates an untrusted full-device backup file. When `loadBook` is provided, v4+ reviews from
+ * older analysis versions are rebuilt in place under current rules (and matching puzzle `gameId`s
+ * are remapped). Pre-v4 reviews (which lacked engine lines) are skipped rather than rejecting the
+ * whole file, so Train puzzles still restore cleanly.
  */
-export async function importBackup(text: string): Promise<ImportedBackup> {
+export async function importBackup(
+  text: string,
+  loadBook?: () => Promise<OpeningBook>,
+): Promise<ImportedBackup> {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -122,27 +130,44 @@ export async function importBackup(text: string): Promise<ImportedBackup> {
   if (raw.version !== 1) return fail('it comes from a newer version of chessreview')
   if (!Array.isArray(raw.reviews) || !Array.isArray(raw.puzzles)) return fail('it is incomplete')
 
+  let cachedBook: Promise<OpeningBook> | undefined
+  const getBook = loadBook ? () => (cachedBook ??= loadBook()) : undefined
+
   const reviews: BackupReviewEntry[] = []
+  const idMap = new Map<string, string>()
+  let rebuiltReviews = 0
   let skippedReviews = 0
   for (const [i, entry] of raw.reviews.entries()) {
     if (!isObj(entry)) return fail(`review ${i + 1} is malformed`)
-    if (
-      isObj(entry.review) &&
-      isInt(entry.review.schemaVersion) &&
-      entry.review.schemaVersion >= 1 &&
-      entry.review.schemaVersion < ANALYSIS_VERSION
-    ) {
+    const ver = isObj(entry.review) ? entry.review.schemaVersion : undefined
+    const isOlder = isInt(ver) && ver >= 1 && ver < ANALYSIS_VERSION
+    const canRebuild = isOlder && !!getBook && ver >= MIN_REBUILD_VERSION
+    if (isOlder && !canRebuild) {
       skippedReviews++
       continue
     }
     if (!isNum(entry.createdAt) || entry.createdAt < 0)
       return fail(`review ${i + 1} has an invalid timestamp`)
-    const checked = await validateReviewEntry(entry.id, entry.pgn, entry.review, `Review ${i + 1} in backup`)
-    reviews.push({ ...checked, createdAt: entry.createdAt })
+    const checked = await validateReviewEntry(
+      entry.id,
+      entry.pgn,
+      entry.review,
+      `Review ${i + 1} in backup`,
+      getBook,
+    )
+    if (checked.rebuilt) {
+      rebuiltReviews++
+      if (isStr(entry.id) && entry.id !== checked.id) idMap.set(entry.id, checked.id)
+    }
+    reviews.push({ id: checked.id, pgn: checked.pgn, review: checked.review, createdAt: entry.createdAt })
   }
 
-  const puzzles = raw.puzzles.map((p, i) => validatePuzzleRecord(p, i))
-  return { reviews, puzzles, skippedReviews }
+  const puzzles = raw.puzzles.map((p, i) => {
+    const valid = validatePuzzleRecord(p, i)
+    const nextGameId = idMap.get(valid.gameId)
+    return nextGameId ? { ...valid, gameId: nextGameId } : valid
+  })
+  return { reviews, puzzles, rebuiltReviews, skippedReviews }
 }
 
 const isResolvedSide = (p: PuzzleRecord['perspective']): p is PuzzlePerspective =>

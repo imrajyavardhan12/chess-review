@@ -1,7 +1,17 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { openDB } from 'idb'
-import { ANALYSIS_VERSION, freshProgress, type PuzzleRecord, type Review } from '@chessreview/core'
+import {
+  ANALYSIS_VERSION,
+  MIN_REBUILD_VERSION,
+  buildReview,
+  createBook,
+  freshProgress,
+  parseGame,
+  reviewKey,
+  type PuzzleRecord,
+  type Review,
+} from '@chessreview/core'
 import {
   indexedDbStore,
   memoryStore,
@@ -107,13 +117,63 @@ describe.each([
     expect(await store.getRequest('r')).toBeUndefined()
   })
 
-  it('prunes reviews from older analysis versions and keeps current ones', async () => {
+  it('prunes reviews from older analysis versions when no loader is passed, and keeps current ones', async () => {
     await store.putReview(stored('old', review([50], { schemaVersion: ANALYSIS_VERSION - 1 })))
     await store.putReview(stored('new'))
-    await store.pruneStale()
+    const res = await store.pruneStale()
+    expect(res).toEqual({ rebuilt: 0, pruned: 1 })
     expect(await store.getReview('old')).toBeUndefined()
     expect(await store.getReview('new')).toBeDefined()
     expect((await store.allMeta()).map((m) => m.id)).toEqual(['new'])
+  })
+
+  it('rebuilds v4+ stored reviews in place, re-keys meta and puzzles, and prunes pre-v4 reviews', async () => {
+    const emptyBook = createBook({ version: 1, positions: [], named: {} })
+    const pgn = '[White "Ann"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0'
+    const game = parseGame(pgn)
+    const settings = { depth: 14, nodes: 400_000, hashMb: 16, engine: 'test' }
+    const built = buildReview(
+      game,
+      game.fens.map(() => ({ cp: 20, mate: null, best: null, secondCp: null, pv: [] })),
+      emptyBook,
+      settings,
+    )
+    const oldId = await reviewKey(pgn, settings, MIN_REBUILD_VERSION)
+    const newId = await reviewKey(pgn, settings)
+    const oldStored: StoredReview = {
+      id: oldId,
+      pgn,
+      review: { ...built, schemaVersion: MIN_REBUILD_VERSION },
+      summary: summarize(built),
+      createdAt: 42,
+    }
+    await store.putReview(oldStored)
+    await store.putReview(stored('pre-v4', review([50], { schemaVersion: MIN_REBUILD_VERSION - 1 })))
+    await store.putPuzzles([{ ...puzzle('p1'), gameId: oldId }])
+
+    let bookLoads = 0
+    const res = await store.pruneStale(async () => {
+      bookLoads++
+      return emptyBook
+    })
+    expect(res).toEqual({ rebuilt: 1, pruned: 1 })
+    expect(bookLoads).toBe(1)
+    expect(await store.getReview(oldId)).toBeUndefined()
+    expect(await store.getReview('pre-v4')).toBeUndefined()
+    const upgraded = await store.getReview(newId)
+    expect(upgraded?.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    expect(upgraded?.createdAt).toBe(42)
+    expect((await store.allMeta()).map((m) => m.id)).toEqual([newId])
+    expect((await store.allPuzzles())[0]?.gameId).toBe(newId)
+
+    // Second pass with all reviews current does not even load the opening book.
+    expect(
+      await store.pruneStale(async () => {
+        bookLoads++
+        return emptyBook
+      }),
+    ).toEqual({ rebuilt: 0, pruned: 0 })
+    expect(bookLoads).toBe(1)
   })
 
   it('stores puzzles, replaces one written again, and keeps them when old reviews are pruned', async () => {

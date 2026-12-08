@@ -1,7 +1,10 @@
 import { openDB, type DBSchema } from 'idb'
 import {
   ANALYSIS_VERSION,
+  MIN_REBUILD_VERSION,
+  rebuildReview,
   type AnalyseResult,
+  type OpeningBook,
   type PresetName,
   type PuzzleRecord,
   type Review,
@@ -76,8 +79,12 @@ export interface ReviewStore {
   allRequests(): Promise<StoredRequest[]>
   putRequest(r: StoredRequest): Promise<void>
   deleteRequest(id: string): Promise<void>
-  /** Removes reviews written by an older version of the analysis rules. */
-  pruneStale(): Promise<void>
+  /**
+   * Upgrades stale reviews in place when `loadBook` is provided and `schemaVersion >= MIN_REBUILD_VERSION`,
+   * re-keying `reviews`, `meta`, and matching puzzle `gameId`s with zero engine runs. Reviews that
+   * cannot be rebuilt (pre-v4, future versions, or corrupt) are pruned.
+   */
+  pruneStale(loadBook?: () => Promise<OpeningBook>): Promise<{ rebuilt: number; pruned: number }>
   /** Puzzles made from the player's mistakes. Each holds its own copy of the position, so it outlives its review. */
   allPuzzles(): Promise<PuzzleRecord[]>
   putPuzzles(records: readonly PuzzleRecord[]): Promise<void>
@@ -138,13 +145,53 @@ export function memoryStore(maxEvals = MAX_CACHED_EVALS): ReviewStore {
     allRequests: async () => [...requests.values()],
     putRequest: async (r) => void requests.set(r.id, r),
     deleteRequest: async (id) => void requests.delete(id),
-    pruneStale: async () => {
+    pruneStale: async (loadBook) => {
+      const toPrune: string[] = []
+      const toRebuild: StoredReview[] = []
       for (const [id, r] of reviews) {
-        if (r.review.schemaVersion !== ANALYSIS_VERSION) {
-          reviews.delete(id)
-          meta.delete(id)
+        const v = r.review.schemaVersion
+        if (v === ANALYSIS_VERSION) continue
+        if (loadBook && v >= MIN_REBUILD_VERSION && v < ANALYSIS_VERSION) toRebuild.push(r)
+        else toPrune.push(id)
+      }
+      const idMap = new Map<string, string>()
+      let rebuilt = 0
+      if (toRebuild.length > 0) {
+        const book = await loadBook!()
+        for (const r of toRebuild) {
+          try {
+            const up = await rebuildReview(r.pgn, r.review, book)
+            const next: StoredReview = {
+              id: up.id,
+              pgn: up.pgn,
+              review: up.review,
+              summary: summarize(up.review),
+              createdAt: r.createdAt,
+            }
+            if (r.id !== next.id) {
+              reviews.delete(r.id)
+              meta.delete(r.id)
+              idMap.set(r.id, next.id)
+            }
+            reviews.set(next.id, next)
+            meta.set(next.id, metaOf(next))
+            rebuilt++
+          } catch {
+            toPrune.push(r.id)
+          }
         }
       }
+      for (const id of toPrune) {
+        reviews.delete(id)
+        meta.delete(id)
+      }
+      if (idMap.size > 0) {
+        for (const [pid, p] of puzzles) {
+          const nextGameId = idMap.get(p.gameId)
+          if (nextGameId) puzzles.set(pid, { ...p, gameId: nextGameId })
+        }
+      }
+      return { rebuilt, pruned: toPrune.length }
     },
     allPuzzles: async () => [...puzzles.values()],
     putPuzzles: async (rs) => void rs.forEach((r) => puzzles.set(r.id, r)),
@@ -248,17 +295,67 @@ export async function indexedDbStore(
     allRequests: () => db.getAll('requests'),
     putRequest: async (r) => void (await db.put('requests', r)),
     deleteRequest: (id) => db.delete('requests', id),
-    pruneStale: async () => {
-      const tx = db.transaction(['reviews', 'meta'], 'readwrite')
+    pruneStale: async (loadBook) => {
+      const toPrune: string[] = []
+      const toRebuild: StoredReview[] = []
+      {
+        const tx = db.transaction('reviews', 'readonly')
+        for (let c = await tx.store.openCursor(); c; c = await c.continue()) {
+          const v = c.value.review.schemaVersion
+          if (v === ANALYSIS_VERSION) continue
+          if (loadBook && v >= MIN_REBUILD_VERSION && v < ANALYSIS_VERSION) toRebuild.push(c.value)
+          else toPrune.push(c.value.id)
+        }
+        await tx.done
+      }
+      if (toPrune.length === 0 && toRebuild.length === 0) return { rebuilt: 0, pruned: 0 }
+
+      const rebuiltEntries: Array<{ oldId: string; next: StoredReview }> = []
+      const idMap = new Map<string, string>()
+      if (toRebuild.length > 0) {
+        const book = await loadBook!()
+        for (const r of toRebuild) {
+          try {
+            const up = await rebuildReview(r.pgn, r.review, book)
+            const next: StoredReview = {
+              id: up.id,
+              pgn: up.pgn,
+              review: up.review,
+              summary: summarize(up.review),
+              createdAt: r.createdAt,
+            }
+            rebuiltEntries.push({ oldId: r.id, next })
+            if (r.id !== next.id) idMap.set(r.id, next.id)
+          } catch {
+            toPrune.push(r.id)
+          }
+        }
+      }
+
+      const tx = db.transaction(['reviews', 'meta', 'puzzles'], 'readwrite')
       const revs = tx.objectStore('reviews')
       const metas = tx.objectStore('meta')
-      for (let c = await revs.openCursor(); c; c = await c.continue()) {
-        if (c.value.review.schemaVersion !== ANALYSIS_VERSION) {
-          await c.delete()
-          await metas.delete(c.value.id)
+      for (const id of toPrune) {
+        void revs.delete(id)
+        void metas.delete(id)
+      }
+      for (const { oldId, next } of rebuiltEntries) {
+        if (oldId !== next.id) {
+          void revs.delete(oldId)
+          void metas.delete(oldId)
+        }
+        void revs.put(next)
+        void metas.put(metaOf(next))
+      }
+      if (idMap.size > 0) {
+        const puz = tx.objectStore('puzzles')
+        for (let c = await puz.openCursor(); c; c = await c.continue()) {
+          const nextGameId = idMap.get(c.value.gameId)
+          if (nextGameId) void c.update({ ...c.value, gameId: nextGameId })
         }
       }
       await tx.done
+      return { rebuilt: rebuiltEntries.length, pruned: toPrune.length }
     },
     allPuzzles: () => db.getAll('puzzles'),
     putPuzzles: async (rs) => {
@@ -311,10 +408,10 @@ export async function indexedDbStore(
 }
 
 /** IndexedDB where available (it is not in some private windows); otherwise memory, so the app still works. */
-export async function openStore(): Promise<ReviewStore> {
+export async function openStore(loadBook?: () => Promise<OpeningBook>): Promise<ReviewStore> {
   try {
     const store = await indexedDbStore()
-    await store.pruneStale()
+    await store.pruneStale(loadBook)
     return store
   } catch (e) {
     console.warn('IndexedDB unavailable, reviews will not persist after this tab closes.', e)

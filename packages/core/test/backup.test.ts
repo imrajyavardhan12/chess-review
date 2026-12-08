@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   ANALYSIS_VERSION,
+  MIN_REBUILD_VERSION,
   ReviewFileError,
   buildReview,
   exportBackup,
@@ -9,6 +10,7 @@ import {
   mergePuzzle,
   parseGame,
   reviewKey,
+  type BackupReviewEntry,
   type EngineRecord,
   type PuzzleRecord,
   type ReviewSettings,
@@ -74,15 +76,44 @@ function samplePuzzle(over: Partial<PuzzleRecord> = {}): PuzzleRecord {
 }
 
 describe('device backup export and import', () => {
-  it('round-trips reviews and puzzles exactly', async () => {
+  it('round-trips reviews and puzzles exactly without loading the opening book', async () => {
     const rev = await sampleReview()
     const puz = samplePuzzle()
     const text = exportBackup([rev], [puz], '2026-12-06T00:00:00.000Z')
-    const restored = await importBackup(text)
-    expect(restored).toEqual({ reviews: [rev], puzzles: [puz], skippedReviews: 0 })
+    let bookLoads = 0
+    const restored = await importBackup(text, async () => {
+      bookLoads++
+      return realBook()
+    })
+    expect(restored).toEqual({ reviews: [rev], puzzles: [puz], rebuiltReviews: 0, skippedReviews: 0 })
+    expect(bookLoads).toBe(0)
   })
 
-  it('skips reviews from older analysis versions while still restoring all puzzles', async () => {
+  it('rebuilds v4+ older reviews in place, remaps puzzle gameIds, and skips pre-v4 reviews', async () => {
+    const rev = await sampleReview()
+    const oldId = await reviewKey(rev.pgn, rev.review.settings, MIN_REBUILD_VERSION)
+    const oldV4: BackupReviewEntry = {
+      ...rev,
+      id: oldId,
+      review: { ...rev.review, schemaVersion: MIN_REBUILD_VERSION },
+    }
+    const preV4: BackupReviewEntry = {
+      ...rev,
+      id: await reviewKey(rev.pgn, rev.review.settings, MIN_REBUILD_VERSION - 1),
+      review: { ...rev.review, schemaVersion: MIN_REBUILD_VERSION - 1 },
+    }
+    const puz = samplePuzzle({ gameId: oldId })
+    const text = exportBackup([oldV4, preV4], [puz], '2026-12-06T00:00:00.000Z')
+    const restored = await importBackup(text, async () => realBook())
+    expect(restored.rebuiltReviews).toBe(1)
+    expect(restored.skippedReviews).toBe(1)
+    expect(restored.reviews).toHaveLength(1)
+    expect(restored.reviews[0]!.id).toBe(rev.id)
+    expect(restored.reviews[0]!.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    expect(restored.puzzles[0]!.gameId).toBe(rev.id)
+  })
+
+  it('skips reviews from older analysis versions when no opening book is supplied', async () => {
     const rev = await sampleReview()
     const old = { ...rev, review: { ...rev.review, schemaVersion: ANALYSIS_VERSION - 1 } }
     const puz = samplePuzzle()
@@ -90,6 +121,7 @@ describe('device backup export and import', () => {
     const restored = await importBackup(text)
     expect(restored.reviews).toEqual([rev])
     expect(restored.puzzles).toEqual([puz])
+    expect(restored.rebuiltReviews).toBe(0)
     expect(restored.skippedReviews).toBe(1)
   })
 
