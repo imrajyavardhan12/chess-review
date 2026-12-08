@@ -1,6 +1,8 @@
+import type { OpeningBook } from './book'
 import { parseGame } from './pgn'
-import { ANALYSIS_VERSION } from './rules'
+import { ANALYSIS_VERSION, MIN_REBUILD_VERSION } from './rules'
 import { reviewKey } from './settings'
+import { rebuildReview } from './rebuild'
 import { LABELS, PHASES, type Label, type MoveReview, type Review } from './types'
 
 /** Numeric annotation glyphs (PGN standard) for the labels that have one. */
@@ -102,6 +104,9 @@ const isStr = (v: unknown): v is string => typeof v === 'string'
 
 /**
  * Validates an untrusted review record against its PGN and recomputes its id.
+ * When `loadBook` is provided and the review comes from an older rebuildable version
+ * (`MIN_REBUILD_VERSION <= schemaVersion < ANALYSIS_VERSION`), verifies its original id and
+ * rebuilds it in place under the current rules without running the engine.
  * Shared by single-review import (`importJson`) and full-device backup restore (`importBackup`).
  */
 export async function validateReviewEntry(
@@ -109,17 +114,28 @@ export async function validateReviewEntry(
   rawPgn: unknown,
   rawReview: unknown,
   label = 'That review file',
-): Promise<{ id: string; pgn: string; review: Review }> {
+  loadBook?: () => Promise<OpeningBook>,
+): Promise<{ id: string; pgn: string; review: Review; rebuilt: boolean }> {
   const fail = (why: string): never => {
     throw new ReviewFileError(`${label} can’t be used: ${why}.`)
   }
   if (!isStr(rawPgn) || !isObj(rawReview)) fail('it is incomplete')
   const r = rawReview as Record<string, unknown>
-  if (r.schemaVersion !== ANALYSIS_VERSION) {
+  const ver = r.schemaVersion
+  const canRebuild =
+    !!loadBook &&
+    typeof ver === 'number' &&
+    Number.isInteger(ver) &&
+    ver >= MIN_REBUILD_VERSION &&
+    ver < ANALYSIS_VERSION
+  if (ver !== ANALYSIS_VERSION && !canRebuild) {
     fail(
-      `it was made with older analysis rules (version ${String(r.schemaVersion)}); review the game again instead`,
+      typeof ver === 'number' && Number.isInteger(ver) && ver > ANALYSIS_VERSION
+        ? `it comes from a newer version of chessreview (rules version ${ver})`
+        : `it was made with older analysis rules (version ${String(ver)}); review the game again instead`,
     )
   }
+  const schemaVersion = ver as number
   const pgn = rawPgn as string
   let game
   try {
@@ -196,17 +212,25 @@ export async function validateReviewEntry(
   )
     fail('its totals are malformed')
   const review = r as unknown as Review
-  const id = await reviewKey(pgn, review.settings)
-  if (rawId !== id) fail('its id does not match its game and settings')
-  return { id, pgn, review }
+  const expectedId = await reviewKey(pgn, review.settings, schemaVersion)
+  if (rawId !== expectedId) fail('its id does not match its game and settings')
+  if (canRebuild && loadBook) {
+    const rebuilt = await rebuildReview(pgn, review, await loadBook())
+    return { ...rebuilt, rebuilt: true }
+  }
+  return { id: expectedId, pgn, review, rebuilt: false }
 }
 
 /**
  * Reads an exported review back, checking everything it can, because the file is untrusted: the
  * format, the analysis version, that the review describes the PGN it came with, every field's type,
- * and that the id is the one the review's own settings give. Throws ReviewFileError with a reason.
+ * and that the id is the one the review's own settings give. When `loadBook` is given, v4+ reviews
+ * from older rule versions are rebuilt in place under current rules. Throws ReviewFileError with a reason.
  */
-export async function importJson(text: string): Promise<{ id: string; pgn: string; review: Review }> {
+export async function importJson(
+  text: string,
+  loadBook?: () => Promise<OpeningBook>,
+): Promise<{ id: string; pgn: string; review: Review }> {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -219,5 +243,6 @@ export async function importJson(text: string): Promise<{ id: string; pgn: strin
   if (!isObj(raw) || raw.format !== 'chessreview-review') fail('it is not a chessreview review')
   const f = raw as Record<string, unknown>
   if (f.version !== 1) fail('it comes from a newer version of chessreview')
-  return validateReviewEntry(f.id, f.pgn, f.review)
+  const { id, pgn, review } = await validateReviewEntry(f.id, f.pgn, f.review, 'That review file', loadBook)
+  return { id, pgn, review }
 }

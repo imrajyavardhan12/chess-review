@@ -1,4 +1,4 @@
-import { InvalidPgnError, ReviewFileError, importJson, type PresetName } from '@chessreview/core'
+import { InvalidPgnError, ReviewFileError, importJson, loadBook, type PresetName } from '@chessreview/core'
 import { useState } from 'react'
 import { openReview } from './App'
 import { useAsync, useQueue } from './hooks'
@@ -325,7 +325,7 @@ export function Home() {
   async function importFile(file: File) {
     setOpenError('')
     try {
-      const { id, pgn, review } = await importJson(await file.text())
+      const { id, pgn, review } = await importJson(await file.text(), loadBook)
       const service = await getReviewService()
       await service.importReview(id, pgn, review)
       openReview(id, null)

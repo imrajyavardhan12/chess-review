@@ -8,6 +8,13 @@ versions are the root `package.json` version. A change to the review rules also 
 
 Proposed in open pull requests; each entry moves here when it is merged.
 
+### Changed
+
+- Rebuild v4+ reviews in place under current `ANALYSIS_VERSION` rules (with zero Stockfish runs) across
+  IndexedDB startup migration, full device backup restore, single-review `.chessreview.json` import, and
+  share links — re-keying `reviews`, `meta`, and linked Train puzzle `gameId`s instead of discarding
+  older-version reviews. Only pre-v4 reviews (which lacked engine lines) are skipped or pruned.
+
 ## 0.4.0 - 2026-12-07
 
 ### Added

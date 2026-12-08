@@ -42,7 +42,8 @@ hashMb, engine], e: [[cp, mate, pv, best?]], g?: { moveIndex: gap } }`. On the r
 ## Consequences
 
 - Links are completely self-contained and work offline once the app shell is cached.
-- Links from an older `ANALYSIS_VERSION` are refused with a clear explanation, matching `.chessreview.json`.
+- Links from `ANALYSIS_VERSION >= 4` (which carry `evals`, `lines`, and `gap`s) are rebuilt in place under
+  the current rules via `buildReview`; only pre-v4 or future-version links are refused.
 - Extremely long games (>16 KB compressed, roughly 400+ moves) fall back cleanly to downloading the
   Review file.
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   ANALYSIS_VERSION,
+  MIN_REBUILD_VERSION,
   ReviewFileError,
   buildReview,
   exportJson,
@@ -79,6 +80,33 @@ describe('JSON export and import', () => {
     const id = await reviewKey(pgn, review.settings)
     const back = await importJson(exportJson(id, pgn, review))
     expect(back).toEqual({ id, pgn, review })
+  })
+
+  it('rebuilds a v4+ exported review in place when loadBook is supplied, and still rejects tampered ids', async () => {
+    const book = realBook()
+    const { pgn, review } = opera()
+    const oldId = await reviewKey(pgn, review.settings, MIN_REBUILD_VERSION)
+    const currentId = await reviewKey(pgn, review.settings)
+    const oldReview = { ...review, schemaVersion: MIN_REBUILD_VERSION }
+    const text = exportJson(oldId, pgn, oldReview)
+
+    const upgraded = await importJson(text, async () => book)
+    expect(upgraded.id).toBe(currentId)
+    expect(upgraded.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    expect(upgraded.review.moves.map((m) => m.label)).toEqual(review.moves.map((m) => m.label))
+
+    // Tampered id must still fail even on rebuildable versions.
+    await expect(
+      importJson(exportJson('deadbeefdeadbeef', pgn, oldReview), async () => book),
+    ).rejects.toThrow(/id does not match/)
+    // Pre-v4 exports still fail cleanly.
+    const preV4Id = await reviewKey(pgn, review.settings, MIN_REBUILD_VERSION - 1)
+    await expect(
+      importJson(
+        exportJson(preV4Id, pgn, { ...review, schemaVersion: MIN_REBUILD_VERSION - 1 }),
+        async () => book,
+      ),
+    ).rejects.toThrow(/older analysis rules/)
   })
 
   it('refuses files that are not reviews, or not this version, with a reason', async () => {

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   ANALYSIS_VERSION,
+  MIN_REBUILD_VERSION,
   ShareLinkError,
   buildReview,
   packSharePayload,
   parseGame,
+  rebuildReview,
   reviewKey,
   unpackSharePayload,
   type EngineRecord,
@@ -93,6 +95,22 @@ describe('share payload pack and unpack', () => {
     expect(restored.review.moves.map((m) => m.clockMs)).toEqual([180_000, 175_000])
   })
 
+  it('rebuilds older v4+ share payloads and stored reviews in place under current rules', async () => {
+    const { pgn, review } = buildFromFixture('opera-game-1858.json', true)
+    const oldPayload = { ...packSharePayload(pgn, review), av: MIN_REBUILD_VERSION }
+    const unpacked = await unpackSharePayload(oldPayload, book)
+    expect(unpacked.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    expect(unpacked.id).toBe(await reviewKey(pgn, review.settings))
+    expect(unpacked.review.moves.map((m) => m.label)).toEqual(review.moves.map((m) => m.label))
+
+    const oldReview = { ...review, schemaVersion: MIN_REBUILD_VERSION }
+    const rebuilt = await rebuildReview(pgn, oldReview, book)
+    expect(rebuilt.id).toBe(await reviewKey(pgn, review.settings))
+    expect(rebuilt.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    expect(rebuilt.review.accuracy).toEqual(review.accuracy)
+    expect(rebuilt.review.moves.map((m) => m.label)).toEqual(review.moves.map((m) => m.label))
+  })
+
   it('rejects malformed, wrong-version, or tampered payloads with ShareLinkError', async () => {
     const { pgn, review } = buildFromFixture('opera-game-1858.json', true)
     const base = packSharePayload(pgn, review)
@@ -104,7 +122,7 @@ describe('share payload pack and unpack', () => {
 
     await expect(unpackSharePayload(null, book)).rejects.toBeInstanceOf(ShareLinkError)
     await expect(tamper((p) => (p.v = 2))).rejects.toThrow(/newer version/)
-    await expect(tamper((p) => (p.av = ANALYSIS_VERSION - 1))).rejects.toThrow(/older analysis rules/)
+    await expect(tamper((p) => (p.av = MIN_REBUILD_VERSION - 1))).rejects.toThrow(/older analysis rules/)
     await expect(tamper((p) => (p.av = ANALYSIS_VERSION + 1))).rejects.toThrow(/newer version/)
     await expect(tamper((p) => (p.p = 'not a pgn'))).rejects.toThrow(/PGN/)
     await expect(tamper((p) => (p.s = [0, 100, 16, 'x']))).rejects.toThrow(/settings/)

@@ -19,8 +19,12 @@ export function settingsFor(preset: PresetName, engine: string): ReviewSettings 
  * Stable id for a review: same game + same settings + same rules = same id, so a stored review
  * can be found again and a changed rule set never serves stale results.
  */
-export async function reviewKey(pgn: string, s: ReviewSettings): Promise<string> {
-  const text = [pgn.trim(), s.depth, s.nodes, s.hashMb, s.engine, `v${ANALYSIS_VERSION}`].join('|')
+export async function reviewKey(
+  pgn: string,
+  s: ReviewSettings,
+  version: number = ANALYSIS_VERSION,
+): Promise<string> {
+  const text = [pgn.trim(), s.depth, s.nodes, s.hashMb, s.engine, `v${version}`].join('|')
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return [...new Uint8Array(digest)]
     .slice(0, 8)
