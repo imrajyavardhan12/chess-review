@@ -490,6 +490,94 @@ describe('extended tactical motifs: deflection, decoy, interference, zwischenzug
     const plain = replay(fen, ['c4b5', 'c7c6', 'd2c3'])
     expect(findMotif(fen, plain, 'w', { hanging: false, previous: prev })).toBeNull()
   })
+
+  it('matches real CC0 Lichess puzzles for deflection, decoy, interference, and zwischenzug, and rejects false intermezzos', () => {
+    const check = (fen: string, moves: string) => {
+      const [mistake, ...line] = moves.split(' ')
+      const start = replay(fen, [mistake!])[0]!
+      return findMotif(
+        start.after,
+        replay(start.after, line),
+        start.after.split(' ')[1] === 'b' ? 'b' : 'w',
+        {
+          previous: { uci: start.uci, captured: start.captured },
+        },
+      )
+    }
+
+    // Lichess 009XT: Nxg6 Bxh2+ Kh1 hxg6 (intermezzo check winning a pawn before recapturing on g6).
+    expect(
+      check('rn1qk2r/pp3ppp/3bp1b1/3p4/3Pn2N/3BB3/PPP2PPP/RN1Q1RK1 w kq - 4 10', 'h4g6 d6h2 g1h1 h7g6')?.kind,
+    ).toBe('zwischenzug')
+    // Lichess 00Htd: Qxd5 Bxc3+ bxc3 Qxd5 (intermezzo removing the defender of d5 before recapturing).
+    expect(
+      check('rnbqk2r/1p3ppp/p4b2/2Pp4/8/2N2N2/PP2PPPP/R2QKB1R w KQkq - 0 9', 'd1d5 f6c3 b2c3 d8d5')?.kind,
+    ).toBe('zwischenzug')
+    // Lichess 04Qx2: Be8 cuts Rf8 off from Rc8 so Rxc8 wins the rook.
+    expect(
+      findMotif(
+        '2r2rk1/3pq2p/pb2p1B1/1p2P3/6Q1/P5P1/1n3PP1/2R2RK1 w - - 1 23',
+        replay('2r2rk1/3pq2p/pb2p1B1/1p2P3/6Q1/P5P1/1n3PP1/2R2RK1 w - - 1 23', [
+          'g6e8',
+          'e7g7',
+          'g4g7',
+          'g8g7',
+          'c1c8',
+        ]),
+        'w',
+      )?.kind,
+    ).toBe('interference')
+    // Lichess 0Fru3: Nxf5 Qxf5 Bg4 Qg6 Bxd7 (decoy into skewer).
+    expect(
+      findMotif(
+        'r4rk1/pppn2b1/3p1q2/3PpppB/8/2P3NP/PP3PP1/R2Q1RK1 w - - 2 18',
+        replay('r4rk1/pppn2b1/3p1q2/3PpppB/8/2P3NP/PP3PP1/R2Q1RK1 w - - 2 18', [
+          'g3f5',
+          'f6f5',
+          'h5g4',
+          'f5g6',
+          'g4d7',
+        ]),
+        'w',
+      )?.kind,
+    ).toBe('decoy')
+    // Lichess 05874: Nb3 Qa3 Qxc3 (deflecting Qa5 from Nc3).
+    expect(
+      findMotif(
+        '2r1r1k1/pp3ppp/5b2/qP1pp3/2P5/P1nP2P1/2QN1P1P/1R2NRK1 w - - 1 21',
+        replay('2r1r1k1/pp3ppp/5b2/qP1pp3/2P5/P1nP2P1/2QN1P1P/1R2NRK1 w - - 1 21', ['d2b3', 'a5a3', 'c2c3']),
+        'w',
+      )?.kind,
+    ).toBe('deflection')
+
+    // Regression: a fork by the same moving piece (s3.from === s1.to, Lichess 0634Z) or a mate (07Hm3) is NOT a zwischenzug.
+    expect(
+      findMotif(
+        '5bR1/2k2p2/2N3p1/3pQP2/1rpP4/r2qP3/P7/K6R b - - 4 41',
+        replay('5bR1/2k2p2/2N3p1/3pQP2/1rpP4/r2qP3/P7/K6R b - - 4 41', [
+          'f8d6',
+          'c6b4',
+          'd3c3',
+          'a1b1',
+          'c3b4',
+        ]),
+        'b',
+      )?.kind,
+    ).not.toBe('zwischenzug')
+    expect(
+      findMotif(
+        '4Q3/p5rp/3ppp1k/4pq2/5n2/2P2P1P/PP4PK/R5R1 b - - 10 33',
+        replay('4Q3/p5rp/3ppp1k/4pq2/5n2/2P2P1P/PP4PK/R5R1 b - - 10 33', [
+          'g7g2',
+          'g1g2',
+          'f5h3',
+          'h2g1',
+          'h3g2',
+        ]),
+        'b',
+      )?.kind,
+    ).not.toBe('zwischenzug')
+  })
 })
 
 describe('endgame technique: rule of the square and opposition', () => {
