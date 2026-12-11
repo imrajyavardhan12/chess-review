@@ -8,6 +8,12 @@ versions are the root `package.json` version. A change to the review rules also 
 
 Proposed in open pull requests; each entry moves here when it is merged.
 
+### Fixed
+
+- Tightened `zwischenzug` detection (requiring a distinct, already-poised recapturer and excluding mating
+  blows) after benchmarking all 12 tactical detectors on 50,000 CC0 Lichess puzzles, lifting `zwischenzug`
+  tag agreement from 11.1% to 48.2% and recall from 2.1% to 16.6% ([ADR 0001](docs/adr/0001-tactic-explanations.md)).
+
 ### Changed
 
 - Rebuild v4+ reviews in place under current `ANALYSIS_VERSION` rules (with zero Stockfish runs) across

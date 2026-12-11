@@ -78,5 +78,36 @@ when a rook was the real loss) were fixed, and none remain.
 
 - `ANALYSIS_VERSION` is 4: reviews made before this change are pruned and re-analysed on demand.
 - Explanations can change between releases without touching stored data.
-- A few more motifs (deflection without capture, interference, zugzwang) are not detected; those
-  moves keep the plain "cost N%" wording.
+- Zugzwang is not detected; those moves keep the plain "cost N%" wording.
+
+## Addendum (2026-12-10): Extended motifs measured on 50,000 CC0 Lichess puzzles
+
+Six more motifs were added (`deflection`, `decoy`, `interference`, `zwischenzug`, plus king-and-pawn
+endgame `opposition` and `squareOfPawn`) and the tactical detectors were measured with `pnpm tactics-eval`
+on the first 50,000 puzzles of the CC0 Lichess puzzle database (passing `previous` so move-1 intermezzos
+are exercised identically to `explainMove`):
+
+| Detector            | Fired | Agrees with Lichess tag | Recall of the tag |
+| ------------------- | ----: | ----------------------: | ----------------: |
+| hanging piece       |  6336 |                   28.9% |             99.8% |
+| fork                |  4571 |                   84.4% |             60.3% |
+| pin                 |   487 |                   69.8% |             11.2% |
+| skewer              |  1115 |                   82.0% |             86.1% |
+| discovered attack   |  1571 |                   87.7% |             48.4% |
+| trapped piece       |   524 |                   89.7% |             86.7% |
+| overloaded defender |   524 |                   41.2% |              9.2% |
+| deflection          |  1392 |                   86.7% |             58.6% |
+| decoy               |   397 |                   85.4% |              9.4% |
+| interference        |    21 |                   66.7% |              7.4% |
+| zwischenzug         |   195 |                   48.2% |             16.6% |
+| back-rank mate      |  4173 |                   39.8% |             98.5% |
+
+- **Tuning from the benchmark**: An initial run flagged `zwischenzug` at `11.1%` tag agreement (`108` fired,
+  `2.1%` recall) because (1) `tactics-eval.ts` omitted `previous` for move-1 intermezzos and (2) `zwischenzug`
+  fired when the intermezzo piece itself completed the capture (`s3.from === s1.to`, usually a fork or mating
+  check). Requiring another already-poised recapturer (`s3.from !== s1.to`, `before.attackers(recapSq, a).includes(s3.from)`,
+  `!s3.mate`) lifted agreement to `48.2%` and recall to `16.6%`.
+- **Hand-audit of disagreements**: All 7/7 `interference` disagreements, 15/15 sampled `decoy` disagreements
+  (where Lichess tags queen/rook lures as `pin sacrifice` rather than `attraction`), 5/5 sampled `deflection`
+  disagreements, and 21/21 sampled post-fix `zwischenzug` disagreements were verified as true instances of
+  each motif.
