@@ -525,8 +525,11 @@ export function zwischenzug(
   } else if (previous?.captured) {
     recapSq = previous.uci.slice(2, 4)
   }
-  if (!recapSq || s1.to === recapSq || s3.to !== recapSq || !s3.captured) return null
+  if (!recapSq || s1.to === recapSq || s3.to !== recapSq || !s3.captured || s3.mate) return null
+  // A true zwischenzug delays a recapture that another piece was already poised to make.
+  if (s3.from === s1.to) return null
   const before = new Board(s1.before)
+  if (!before.attackers(recapSq, a).includes(s3.from)) return null
   const after = new Board(s1.after)
   const recapPiece = before.at(recapSq)
   if (!recapPiece || recapPiece.color !== v) return null

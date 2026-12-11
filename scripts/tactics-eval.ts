@@ -51,7 +51,9 @@ for (const row of readFileSync(file, 'utf8').split('\n')) {
   n++
   const steps = replay(start.after, line)
   const attacker = start.after.split(' ')[1] === 'b' ? 'b' : 'w'
-  const motif = findMotif(start.after, steps, attacker)
+  const motif = findMotif(start.after, steps, attacker, {
+    previous: { uci: start.uci, captured: start.captured },
+  })
   const kinds: Kind[] = []
   if (motif) kinds.push(motif.kind)
   if (isBackRankMate(steps)) kinds.push('backRankMate')
