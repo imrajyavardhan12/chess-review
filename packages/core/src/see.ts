@@ -22,11 +22,18 @@ export function see(fenBefore: string, uci: string): number {
   c.move({ from, to, promotion: uci[4] })
 
   while (gain.length < 14) {
-    const captures = c.moves({ verbose: true }).filter((m) => m.to === to && m.captured)
-    const next = captures.reduce<(typeof captures)[number] | undefined>(
-      (best, m) => (best === undefined || value(m.piece) < value(best.piece) ? m : best),
-      undefined,
-    )
+    // Only consider pieces attacking `to` (cheapest first, in board order) instead of generating all legal moves.
+    const attackers = c.attackers(to, c.turn())
+    if (attackers.length === 0) break
+    attackers.sort((a, b) => value(c.get(a)?.type ?? '') - value(c.get(b)?.type ?? ''))
+    let next: ReturnType<Chess['moves']>[number] | undefined
+    for (const square of attackers) {
+      const hit = c.moves({ square, verbose: true }).find((m) => m.to === to)
+      if (hit) {
+        next = hit
+        break
+      }
+    }
     if (!next) break
     gain.push(attacker - (gain[gain.length - 1] ?? 0))
     attacker = value(next.piece)
