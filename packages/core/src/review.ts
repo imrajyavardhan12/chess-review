@@ -115,7 +115,12 @@ export function buildReview(
       !isRecapture(game.moves[i - 1], mv)
     ) {
       label = 'Great'
-    } else if ((label === 'Mistake' || label === 'Blunder') && prevLoss >= 10 && wBefore >= 50) {
+    } else if (
+      (label === 'Mistake' || label === 'Blunder') &&
+      prevLoss >= 10 &&
+      wBefore >= 50 &&
+      wAfter >= 50
+    ) {
       label = 'Miss'
     }
 

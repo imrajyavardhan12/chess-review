@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   ANALYSIS_VERSION,
@@ -118,6 +119,27 @@ describe('JSON export and import', () => {
         throw new TypeError('Failed to fetch')
       }),
     ).rejects.toThrow(TypeError)
+  })
+
+  it('rebuilds a real v5 exported review file in place under v6 Miss rules', async () => {
+    const sample = JSON.parse(readFileSync(new URL('./v5-sample.json', import.meta.url), 'utf8')) as {
+      id: string
+      pgn: string
+      reviewJson: string
+      review: {
+        schemaVersion: number
+        settings: { depth: number; nodes: number; hashMb: number; engine: string }
+      }
+    }
+    expect(sample.review.schemaVersion).toBe(5)
+    const upgraded = await importJson(sample.reviewJson, async () => realBook())
+    expect(upgraded.id).toBe(await reviewKey(sample.pgn, sample.review.settings))
+    expect(upgraded.id).not.toBe(sample.id)
+    expect(upgraded.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    // Plies 5, 16, 17 were Miss in v5 with winAfter < 50; under v6 they become Blunder, Mistake, Mistake.
+    expect(upgraded.review.moves[4]!.label).toBe('Blunder')
+    expect(upgraded.review.moves[15]!.label).toBe('Mistake')
+    expect(upgraded.review.moves[16]!.label).toBe('Mistake')
   })
 
   it('refuses files that are not reviews, or not this version, with a reason', async () => {

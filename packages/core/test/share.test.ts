@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   ANALYSIS_VERSION,
@@ -109,6 +110,23 @@ describe('share payload pack and unpack', () => {
     expect(rebuilt.review.schemaVersion).toBe(ANALYSIS_VERSION)
     expect(rebuilt.review.accuracy).toEqual(review.accuracy)
     expect(rebuilt.review.moves.map((m) => m.label)).toEqual(review.moves.map((m) => m.label))
+  })
+
+  it('rebuilds a real v5 share payload under v6 Miss rules with zero engine calls', async () => {
+    const sample = JSON.parse(readFileSync(new URL('./v5-sample.json', import.meta.url), 'utf8')) as {
+      id: string
+      pgn: string
+      sharePayload: { av: number }
+      review: { settings: ReviewSettings }
+    }
+    expect(sample.sharePayload.av).toBe(5)
+    const unpacked = await unpackSharePayload(sample.sharePayload, book)
+    expect(unpacked.id).toBe(await reviewKey(sample.pgn, sample.review.settings))
+    expect(unpacked.id).not.toBe(sample.id)
+    expect(unpacked.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    expect(unpacked.review.moves[4]!.label).toBe('Blunder')
+    expect(unpacked.review.moves[15]!.label).toBe('Mistake')
+    expect(unpacked.review.moves[16]!.label).toBe('Mistake')
   })
 
   it('rejects malformed, wrong-version, or tampered payloads with ShareLinkError', async () => {
