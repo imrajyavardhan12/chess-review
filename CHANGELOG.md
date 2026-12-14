@@ -16,6 +16,12 @@ Proposed in open pull requests; each entry moves here when it is merged.
 
 ### Changed
 
+- Tightened the **Miss** rule (`ANALYSIS_VERSION` 5 → 6, [ADR 0012](docs/adr/0012-miss-rule.md)): a Mistake or
+  Blunder after an opponent's error now becomes a Miss only if the player is still at least even afterwards
+  (`winAfter >= 50`); otherwise it keeps its Mistake or Blunder label. Stored v5 reviews, unfinished requests,
+  Train puzzle labels/tactics, backups, review files, and share links upgrade in place with zero Stockfish runs,
+  and IndexedDB schema v3 → v4 keeps old `#/review/<id>` link aliases (cleared on deletion) with a live
+  startup progress banner when upgrading many reviews.
 - Rebuild v4+ reviews in place under current `ANALYSIS_VERSION` rules (with zero Stockfish runs) across
   IndexedDB startup migration, full device backup restore, single-review `.chessreview.json` import, and
   share links — re-keying `reviews`, `meta`, and linked Train puzzle `gameId`s instead of discarding

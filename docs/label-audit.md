@@ -14,7 +14,7 @@ Reviews are deterministic, so the same corpus, preset and engine always give the
 240 rated Lichess games (CC0; `data/corpus/`), 19,650 moves, players rated 1506 to 3101, mostly
 blitz and rapid. They are the games behind Lichess puzzles, so they contain more tactical errors than
 an average game. Reviewed with the shipped engine (Stockfish 19 lite, WASM) at the Standard preset
-(1.5M nodes, depth 16), `ANALYSIS_VERSION` 4. Below 1400 there is no data, which is a gap in the
+(1.5M nodes, depth 16), `ANALYSIS_VERSION` 5 → 6 (rebuilt in place from the same engine output). Below 1400 there is no data, which is a gap in the
 corpus, not in the rules.
 
 ## Findings
@@ -23,9 +23,9 @@ corpus, not in the rules.
 
 | Rating    | Player-games | Mean accuracy | Blunders per 100 moves | Misses per 100 moves |
 | --------- | -----------: | ------------: | ---------------------: | -------------------: |
-| 1400–1799 |          171 |          64.6 |                    4.5 |                  3.1 |
-| 1800–2199 |          235 |          70.3 |                    3.5 |                  2.7 |
-| 2200+     |           74 |          79.4 |                    2.6 |                  1.5 |
+| 1400–1799 |          171 |          64.6 |                    5.9 |                  1.4 |
+| 1800–2199 |          235 |          70.3 |                    4.6 |                  1.3 |
+| 2200+     |           74 |          79.4 |                    3.2 |                  0.5 |
 
 Accuracy correlates with rating (r = 0.32 over 480 player-games; single games are noisy). The winner
 was the more accurate player in 89.7% of the 224 decisive games, with a mean accuracy of 74.9
@@ -50,18 +50,23 @@ square). **Rule change** (`ANALYSIS_VERSION` 5): a recapture is no longer Great 
 
 Check escapes were left alone: finding the only safe square for the king is often a real decision.
 
-### 3. Half of all Misses are worse than a miss (issue filed, no change)
+### 3. Half of all Misses are worse than a miss (rule changed)
 
-A Miss is a Mistake- or Blunder-sized loss right after the opponent made one (10+ points), from an
-even or better position. Of the 518 Misses:
+Under `ANALYSIS_VERSION` 4–5, a Miss was a Mistake- or Blunder-sized loss right after the opponent made one
+(10+ points), from an even or better position. Of the 518 Misses:
 
 - 314 (61%) lost more than 20 points, the Blunder threshold;
 - 281 (54%) gave back more than the opponent had given;
-- 196 (38%) left the player worse than even, and 112 (22%) below 30%.
+- 282 (54%) left the player worse than even (`winAfter < 50`, of which 196 also gave back more than the
+  opponent had given), and 146 (28%) below 30% (112 of which also gave back more than the opponent had given).
 
-So about 30% of blunder-sized errors (314 of 1,045) are shown as Miss, which sounds milder. Whether
-"you missed the punishment" or "you blundered" is the more useful message when both are true is a
-product decision, so this is filed as an issue with options rather than changed.
+So about 30% of blunder-sized errors (314 of 1,045) were shown as Miss, even when the move turned an advantage
+into a losing position. **Rule change** (`ANALYSIS_VERSION` 6, issue #13, [ADR 0012](adr/0012-miss-rule.md)):
+a Mistake or Blunder becomes a Miss only if the player is still at least even after the move (`winAfter >= 50`);
+otherwise it keeps its own label. On the same 240 Standard-preset reviews, 282 of the 518 Misses reclassify
+(217 to Blunder, 65 to Mistake): Miss falls from 518 (2.6%) to 236 (1.2%), Blunder rises from 731 (3.7%) to
+948 (4.8%), and Mistake rises from 916 (4.7%) to 981 (5.0%). Stored v4+ reviews upgrade in place with zero
+engine calls.
 
 ### 4. Brilliant is rare and mostly sound (no change)
 
