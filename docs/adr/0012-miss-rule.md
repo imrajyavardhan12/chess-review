@@ -31,22 +31,31 @@ so four upgrade questions had to be settled alongside the rule:
   least even (`winAfter >= 50`). Otherwise it keeps its `Mistake` or `Blunder` label. Changed first in
   `reference/python/src/chessreview/analysis.py`, fixtures reclassified with `reclassify_fixtures.py`, then
   matched in `packages/core/src/review.ts`.
-- **Keep IndexedDB on book-load failure.** Only a failure to open IndexedDB falls back to `memoryStore()`.
-  If `pruneStale()` fails (for example, offline book chunk fetch), `openStore()` logs a warning, deletes
-  nothing, and returns the real IndexedDB store with existing reviews readable; the upgrade retries on the next
-  start.
-- **Re-key pending requests and refresh Train puzzles.** `pruneStale()` re-keys stored `requests` using their
-  recorded `pgn`, `preset`, and `engine` (falling back to the shipped engine for pre-selectable requests),
-  dropping any request whose upgraded review already exists. Rebuilt reviews also refresh matching Train
-  puzzles' `gameId`, `puzzle.label`, `tactic`, and `perspective` (loading the tactics explainer lazily only
-  when matching puzzles exist, keeping it out of the entry bundle) while preserving spaced-repetition progress.
-- **Store `oldId -> newId` links in an IndexedDB `aliases` store (schema v3 → v4).** Written atomically in the
-  same transaction as `pruneStale()`'s re-keying (collapsing multi-hop chains `a -> b -> c` to `a -> c`),
+- **Keep IndexedDB on book-load failure and never delete unrebuildable v4+ reviews.** Only a failure to open
+  IndexedDB falls back to `memoryStore()`. If `pruneStale()` fails (for example, offline book chunk fetch),
+  `openStore()` logs a warning, deletes nothing, and returns the real IndexedDB store with existing reviews
+  readable; the upgrade retries on the next start. If `rebuildReview()` throws on an individual v4+ review,
+  that review is logged and kept readable with its link and puzzles untouched rather than pruned. Pre-v4
+  reviews (which lack engine lines) are still pruned.
+- **Re-key pending requests and refresh Train puzzles.** `pruneStale()` re-keys stored `requests` one by one
+  using their recorded `pgn`, `preset`, and `engine` (falling back to the shipped engine for pre-selectable
+  requests), skipping any unreadable request instead of aborting the upgrade, and dropping any request whose
+  upgraded review already exists. Rebuilt reviews also refresh matching Train puzzles' `gameId`, `puzzle.label`,
+  `tactic`, and `perspective` (loading the tactics explainer lazily only when matching puzzles exist, keeping it
+  out of the entry bundle) while preserving spaced-repetition progress.
+- **Store `oldId -> newId` links in an IndexedDB `aliases` store (schema v3 → v4) and coordinate open tabs.**
+  Written atomically alongside each rebuilt batch (collapsing multi-hop chains `a -> b -> c` to `a -> c`),
   consulted by `ReviewService` (`open`, `subscribe`, `stored`, `deleteReview`, `cancel`), and deleted whenever
-  the target review is deleted or storage is cleared, so old links to a deleted review report missing.
-- **Yield and show progress on large upgrades.** `pruneStale()` yields to the event loop (`setTimeout(0)`)
-  whenever a rebuild slice reaches 16 ms and reports `(done, total)` to a lightweight banner in `App.tsx`
-  reusing `.update` (`role="status"`), keeping the browser responsive during 200+-game upgrades.
+  the target review is deleted or storage is cleared, so old links to a deleted review report missing. `openDB`
+  wires `blocked` (showing a banner asking the user to close other tabs, clearing automatically once unblocked)
+  and `blocking` (closing this tab's connection immediately and showing a Reload banner so future schema
+  upgrades never hang).
+- **Commit in small atomic batches, yield, and show progress.** `memoryStore` and `indexedDbStore` share one
+  migration driver that rebuilds and commits 10 reviews per atomic transaction (covering `reviews`, `meta`,
+  `aliases`, and `puzzles`, skipping any review whose old row was deleted or upgraded concurrently), yields
+  every 16 ms so main-thread tasks stay short even on slow CPUs, and reports `(done, total)` to the `.update`
+  banner (`role="status"`). Closing a tab part-way preserves all completed batches so the next start rebuilds
+  only what remains.
 
 ## Alternatives considered
 
