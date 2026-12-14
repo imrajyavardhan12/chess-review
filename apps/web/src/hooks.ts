@@ -84,7 +84,12 @@ export function useLiveEval(fen: string | null): {
   const r = useAsync(fen === null ? null : `${fen}|${preset}`, (signal) =>
     getLiveAnalysis().analyse(fen!, PRESETS[preset], signal),
   )
-  return { live: r.loading ? undefined : r.value, last: r.value, thinking: r.loading, error: r.error }
+  return {
+    live: fen === null || r.loading || r.error !== undefined ? undefined : r.value,
+    last: r.value,
+    thinking: r.loading,
+    error: r.error,
+  }
 }
 
 /** Reviews running or waiting, and how many have finished/changed this session; updates as they progress. */

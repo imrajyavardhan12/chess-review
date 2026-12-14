@@ -425,3 +425,49 @@ test('keeps at least three full move rows inside the desktop viewport alongside 
   await expect(showBest).toBeVisible()
   expect((await showBest.boundingBox())!.height).toBeGreaterThanOrEqual(44)
 })
+
+test('live exploration does not show the previous position’s evaluation after an engine error', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const send = Object.getOwnPropertyDescriptor(Worker.prototype, 'postMessage')!.value as (
+      this: Worker,
+      ...args: unknown[]
+    ) => void
+    let failAll = false
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: unknown[]) {
+      if (failAll && typeof message === 'string' && message.startsWith('go ')) {
+        this.terminate()
+        setTimeout(() => {
+          this.onerror?.(new ErrorEvent('error', { message: 'simulated explore crash' }))
+        })
+        return
+      }
+      send.apply(this, [message, ...rest])
+    }
+    ;(window as unknown as { breakEngine: () => void }).breakEngine = () => {
+      failAll = true
+    }
+  })
+
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(LEGAL)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.locator('.review')).toBeVisible()
+
+  // Play 1. d4 and confirm live eval arrives with its depth.
+  await page.locator('[data-square="d2"]').click()
+  await page.locator('[data-square="d4"]').click()
+  await expect(page.locator('.explore-eval b')).toHaveText(/^[+−]\d+\.\d$/)
+  await expect(page.locator('.explore-eval')).toContainText(/depth \d+/)
+
+  // Now fail every subsequent engine search and play 1... d5: must not show 1. d4's live eval as current.
+  await page.evaluate(() => (window as unknown as { breakEngine: () => void }).breakEngine())
+  await page.locator('[data-square="d7"]').click()
+  await page.locator('[data-square="d5"]').click()
+  await expect(page.getByRole('list', { name: 'Your moves' })).toContainText('d5')
+  // Wait long enough for the simulated crash retries to reject useAsync.
+  await page.waitForTimeout(300)
+  await expect(page.locator('.explore-eval')).not.toContainText(/depth \d+/)
+})
