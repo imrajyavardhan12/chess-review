@@ -61,7 +61,7 @@ export function DataDialog({ onClose, onChanged }: { onClose: () => void; onChan
       clearFactsCache()
       const notes = [
         res.rebuiltReviews ? `${plural(res.rebuiltReviews, 'older review')} updated to current rules` : '',
-        res.skippedReviews ? `${plural(res.skippedReviews, 'pre-v4 review')} skipped` : '',
+        res.skippedReviews ? `${plural(res.skippedReviews, 'older review')} skipped` : '',
       ].filter(Boolean)
       const detail = notes.length ? ` (${notes.join(', ')})` : ''
       setNotice(`Restored ${plural(res.reviews, 'review')} and ${plural(res.puzzles, 'puzzle')}${detail}.`)

@@ -25,9 +25,11 @@ export interface DeviceBackup {
 export interface ImportedBackup {
   reviews: BackupReviewEntry[]
   puzzles: PuzzleRecord[]
+  /** Old -> new id mappings for rebuilt reviews, so bookmarks to old ids keep working after restore. */
+  aliases: Record<string, string>
   /** Reviews rebuilt in place from an older v4+ analysis version under current rules. */
   rebuiltReviews: number
-  /** Reviews skipped because they came from a pre-v4 analysis version without engine lines. */
+  /** Reviews skipped because they came from an older analysis version that could not be rebuilt. */
   skippedReviews: number
 }
 
@@ -112,8 +114,9 @@ function validatePuzzleRecord(raw: unknown, index: number): PuzzleRecord {
 /**
  * Validates an untrusted full-device backup file. When `loadBook` is provided, v4+ reviews from
  * older analysis versions are rebuilt in place under current rules (and matching puzzle `gameId`s
- * are remapped). Pre-v4 reviews (which lacked engine lines) are skipped rather than rejecting the
- * whole file, so Train puzzles still restore cleanly.
+ * are remapped). Older-version entries that cannot be rebuilt (pre-v4 or failing validation/rebuild)
+ * are skipped and counted so the rest of the backup still restores cleanly. Current-version entries
+ * stay strict, and opening-book download failures still reject the restore.
  */
 export async function importBackup(
   text: string,
@@ -150,15 +153,29 @@ export async function importBackup(
       skippedReviews++
       continue
     }
-    if (!isNum(entry.createdAt) || entry.createdAt < 0)
+    if (!isNum(entry.createdAt) || entry.createdAt < 0) {
+      if (isOlder) {
+        skippedReviews++
+        continue
+      }
       return fail(`review ${i + 1} has an invalid timestamp`)
-    const checked = await validateReviewEntry(
-      entry.id,
-      entry.pgn,
-      entry.review,
-      `Review ${i + 1} in backup`,
-      getBook,
-    )
+    }
+    let checked
+    try {
+      checked = await validateReviewEntry(
+        entry.id,
+        entry.pgn,
+        entry.review,
+        `Review ${i + 1} in backup`,
+        getBook,
+      )
+    } catch (e) {
+      if (isOlder && e instanceof ReviewFileError) {
+        skippedReviews++
+        continue
+      }
+      throw e
+    }
     if (checked.rebuilt) {
       rebuiltReviews++
       rebuiltByNewId.set(checked.id, checked.review)
@@ -178,7 +195,7 @@ export async function importBackup(
       ? refreshPuzzleForReview(valid, nextGameId, rebuiltByNewId.get(nextGameId), explain)
       : valid
   })
-  return { reviews, puzzles, rebuiltReviews, skippedReviews }
+  return { reviews, puzzles, aliases: Object.fromEntries(idMap), rebuiltReviews, skippedReviews }
 }
 
 const isResolvedSide = (p: PuzzleRecord['perspective']): p is PuzzlePerspective =>

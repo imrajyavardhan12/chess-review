@@ -115,7 +115,7 @@ export async function validateReviewEntry(
   rawReview: unknown,
   label = 'That review file',
   loadBook?: () => Promise<OpeningBook>,
-): Promise<{ id: string; pgn: string; review: Review; rebuilt: boolean }> {
+): Promise<{ id: string; pgn: string; review: Review; rebuilt: boolean; previousId?: string }> {
   const fail = (why: string): never => {
     throw new ReviewFileError(`${label} can’t be used: ${why}.`)
   }
@@ -218,7 +218,11 @@ export async function validateReviewEntry(
     const book = await loadBook()
     try {
       const rebuilt = await rebuildReview(pgn, review, book)
-      return { ...rebuilt, rebuilt: true }
+      return {
+        ...rebuilt,
+        rebuilt: true,
+        ...(expectedId !== rebuilt.id ? { previousId: expectedId } : {}),
+      }
     } catch {
       return fail('its engine moves do not match its PGN')
     }
@@ -235,7 +239,7 @@ export async function validateReviewEntry(
 export async function importJson(
   text: string,
   loadBook?: () => Promise<OpeningBook>,
-): Promise<{ id: string; pgn: string; review: Review }> {
+): Promise<{ id: string; pgn: string; review: Review; previousId?: string }> {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -248,6 +252,12 @@ export async function importJson(
   if (!isObj(raw) || raw.format !== 'chessreview-review') fail('it is not a chessreview review')
   const f = raw as Record<string, unknown>
   if (f.version !== 1) fail('it comes from a newer version of chessreview')
-  const { id, pgn, review } = await validateReviewEntry(f.id, f.pgn, f.review, 'That review file', loadBook)
-  return { id, pgn, review }
+  const { id, pgn, review, previousId } = await validateReviewEntry(
+    f.id,
+    f.pgn,
+    f.review,
+    'That review file',
+    loadBook,
+  )
+  return previousId ? { id, pgn, review, previousId } : { id, pgn, review }
 }
