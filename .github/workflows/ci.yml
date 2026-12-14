@@ -37,6 +37,7 @@ jobs:
       - run: pnpm budget
 
   e2e:
+    name: e2e (${{ matrix.browser }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

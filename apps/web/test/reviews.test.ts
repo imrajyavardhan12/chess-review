@@ -863,4 +863,23 @@ describe('ReviewService', () => {
       warn.mockRestore()
     }
   })
+
+  it('ignores engine teardown errors and preserves pending requests when suspended on page unload', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { store, make } = setup({ gate, fail: 'engine disposed', engineFailure: true })
+    const service = make(store)
+    const errLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const id = await service.start(PGN, 'quick')
+      service.suspend()
+      release()
+      await new Promise((r) => setTimeout(r, 20))
+      expect(errLog).not.toHaveBeenCalled()
+      // Pending request stays saved so the reloaded page resumes it.
+      expect(await store.getRequest(id)).toBeDefined()
+    } finally {
+      errLog.mockRestore()
+    }
+  })
 })

@@ -46,15 +46,23 @@ export function start() {
     if (!file.startsWith(dist)) return res.writeHead(403).end()
     if (!existsSync(file) || statSync(file).isDirectory()) file = join(dist, 'index.html') // SPA fallback
     const served = file === join(dist, 'index.html') ? '/index.html' : path
-    const headers = { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' }
+    const headers = {
+      'Content-Type': MIME[extname(file)] ?? 'application/octet-stream',
+      'Content-Length': String(statSync(file).size),
+    }
     for (const r of rules) if (matches(r.pattern, served)) Object.assign(headers, r.headers)
     res.writeHead(200, headers)
-    createReadStream(file).pipe(res)
+    if (req.method === 'HEAD') return res.end()
+    const stream = createReadStream(file)
+    res.on('close', () => stream.destroy())
+    stream.pipe(res)
   })
   return new Promise((resolve) => server.listen(port, host, () => resolve(server)))
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await start()
-  console.log(`serving ${dist} on http://${host}:${port}`)
+  const server = await start()
+  const addr = server.address()
+  const actualPort = typeof addr === 'object' && addr ? addr.port : port
+  console.log(`serving ${dist} on http://${host}:${actualPort}`)
 }

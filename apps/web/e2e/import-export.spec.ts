@@ -62,7 +62,9 @@ test('lists Lichess games and reviews them all in a queue that survives a reload
   expect(requests).toBe(1)
 
   await page.getByRole('button', { name: 'Review all 2 new games' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Reviewing' })).toBeVisible()
+  await expect(
+    page.getByRole('status').filter({ hasText: /Reviewing \d+ games?, one at a time:/ }),
+  ).toBeVisible()
   await page.reload() // mid-batch: the queue picks up where it was
   await expect(page.locator('.gamerow .g-action')).toHaveText(['Open', 'Open'], { timeout: 90_000 })
   await expect(page.locator('.queuebar')).toHaveCount(0)

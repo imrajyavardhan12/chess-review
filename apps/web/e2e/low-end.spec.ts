@@ -26,12 +26,15 @@ async function freshPage(browser: Browser) {
 
 test('a single-core device with a slow CPU gets one worker and an estimate of the time left', async ({
   page,
+  browserName,
 }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { value: 1 }))
   const workers: string[] = []
   page.on('worker', (w) => workers.push(w.url()))
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  if (browserName === 'chromium') {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  }
 
   await review(page)
   await expect(page.getByRole('status')).toContainText(/Estimating the time left|left\./)
