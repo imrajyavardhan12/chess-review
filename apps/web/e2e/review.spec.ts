@@ -567,3 +567,103 @@ test('upgrades a real v5 review in place with zero engine work, keeps old links 
   await page.goto(`/#/review/${sample.id}?ply=5`)
   await expect(page.getByRole('alert')).toContainText('isn’t on this device')
 })
+
+test('shows a banner while another tab blocks the v4 DB upgrade, finishes when it closes, and yields to future upgrades', async ({
+  context,
+}) => {
+  const sample = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL('../../../packages/core/test/v5-sample.json', import.meta.url)),
+      'utf8',
+    ),
+  ) as {
+    id: string
+    pgn: string
+    review: {
+      white: string
+      black: string
+      result: string
+      accuracy: { white: number; black: number }
+      winSeries: number[]
+    }
+  }
+
+  await context.route('**/seed', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }),
+  )
+
+  // Tab 1 seeds a real v3 IndexedDB database with the v5 review and holds the v3 connection open.
+  const tab1 = await context.newPage()
+  await tab1.goto('/seed')
+  await tab1.evaluate(async (s) => {
+    await new Promise<void>((resolve, reject) => {
+      const del = indexedDB.deleteDatabase('chessreview')
+      del.onsuccess = () => resolve()
+      del.onerror = () => reject(del.error ?? new Error('delete failed'))
+    })
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('chessreview', 3)
+      req.onupgradeneeded = () => {
+        const d = req.result
+        d.createObjectStore('reviews', { keyPath: 'id' })
+        d.createObjectStore('meta', { keyPath: 'id' })
+        d.createObjectStore('requests', { keyPath: 'id' })
+        d.createObjectStore('puzzles', { keyPath: 'id' })
+        d.createObjectStore('evals', { keyPath: 'key' }).createIndex('by-at', 'at')
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error ?? new Error('open failed'))
+    })
+    const summary = { accuracy: s.review.accuracy, spark: s.review.winSeries }
+    const tx = db.transaction(['reviews', 'meta'], 'readwrite')
+    tx.objectStore('reviews').put({ id: s.id, pgn: s.pgn, review: s.review, summary, createdAt: 42 })
+    tx.objectStore('meta').put({
+      id: s.id,
+      white: s.review.white,
+      black: s.review.black,
+      result: s.review.result,
+      createdAt: 42,
+      summary,
+    })
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error ?? new Error('tx failed'))
+    })
+    // Hold the v3 connection open to simulate an older live tab.
+    ;(window as unknown as { __heldDb: IDBDatabase }).__heldDb = db
+  }, sample)
+
+  // Tab 2 opens the new version while Tab 1 still holds v3: must show the blocked banner.
+  const tab2 = await context.newPage()
+  await tab2.goto(`/#/review/${sample.id}?ply=5`)
+  await expect(tab2.locator('.update')).toContainText(/Close other chessreview tabs/i)
+
+  // Closing Tab 1 unblocks the upgrade: banner disappears and the rebuilt review opens at ply 5.
+  await tab1.close()
+  await expect(tab2.locator('.comment h2')).toHaveText('3. exd6')
+  await expect(tab2.locator('.comment .why b')).toHaveText('Blunder.')
+  await expect(tab2.locator('.update')).toHaveCount(0)
+
+  // Tab 3 opens a future schema version (v5): Tab 2 must close its connection so Tab 3 does not hang,
+  // and Tab 2 must show a reload banner instead of failing silently.
+  const tab3 = await context.newPage()
+  await tab3.goto('/seed')
+  const upgradedVersion = await tab3.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const req = indexedDB.open('chessreview', 5)
+        req.onupgradeneeded = () => undefined
+        req.onsuccess = () => {
+          const v = req.result.version
+          req.result.close()
+          resolve(v)
+        }
+        req.onerror = () => reject(req.error ?? new Error('v5 open failed'))
+      }),
+  )
+  expect(upgradedVersion).toBe(5)
+  await expect(tab2.locator('.update')).toContainText(/reload/i)
+  await expect(tab2.locator('.update button', { hasText: 'Reload' })).toBeVisible()
+  await tab3.close()
+  await tab2.close()
+})

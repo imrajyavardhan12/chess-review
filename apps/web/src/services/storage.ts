@@ -2,11 +2,13 @@ import { openDB, type DBSchema } from 'idb'
 import {
   ANALYSIS_VERSION,
   MIN_REBUILD_VERSION,
+  PRESETS,
   rebuildReview,
   refreshPuzzleForReview,
   reviewKey,
   settingsFor,
   type AnalyseResult,
+  type Explanation,
   type OpeningBook,
   type PresetName,
   type PuzzleRecord,
@@ -66,6 +68,151 @@ export const MAX_CACHED_EVALS = 2000
 
 /** Refresh a cached eval's recency timestamp only once it is at least this old (avoids write churn). */
 const EVAL_TOUCH_MS = 60_000
+/** Number of stale reviews rebuilt and committed per atomic transaction so closing a tab mid-upgrade keeps progress. */
+const REBUILD_BATCH_SIZE = 10
+
+interface PlannedRequest {
+  oldId: string
+  next: StoredRequest
+}
+
+interface RebuiltEntry {
+  oldId: string
+  next: StoredReview
+}
+
+interface MigrationBackend {
+  readAll(): Promise<{ reviews: StoredReview[]; requests: StoredRequest[] }>
+  hasMatchingPuzzles(oldIds: ReadonlySet<string>): Promise<boolean>
+  commitPruneAndRequests(
+    toPrune: readonly string[],
+    requestsToRekey: readonly PlannedRequest[],
+    currentReviewIds: ReadonlySet<string>,
+  ): Promise<void>
+  commitRebuildBatch(
+    entries: readonly RebuiltEntry[],
+    explain: ((review: Review, moveIndex: number) => Explanation | null) | undefined,
+  ): Promise<number>
+}
+
+function classifyStoredReviews(
+  reviews: readonly StoredReview[],
+  canRebuild: boolean,
+): { toPrune: string[]; toRebuild: StoredReview[]; currentReviewIds: Set<string> } {
+  const toPrune: string[] = []
+  const toRebuild: StoredReview[] = []
+  const currentReviewIds = new Set<string>()
+  for (const r of reviews) {
+    const v = r.review.schemaVersion
+    if (v === ANALYSIS_VERSION) {
+      currentReviewIds.add(r.id)
+      continue
+    }
+    if (canRebuild && v >= MIN_REBUILD_VERSION && v < ANALYSIS_VERSION) toRebuild.push(r)
+    else toPrune.push(r.id)
+  }
+  return { toPrune, toRebuild, currentReviewIds }
+}
+
+async function planRequestRekeys(
+  requests: readonly StoredRequest[],
+  defaultEngineId?: string,
+): Promise<PlannedRequest[]> {
+  const out: PlannedRequest[] = []
+  for (const r of requests) {
+    try {
+      if (
+        !r ||
+        typeof r.id !== 'string' ||
+        typeof r.pgn !== 'string' ||
+        !r.pgn.trim() ||
+        !(r.preset in PRESETS)
+      ) {
+        console.warn('Skipping unreadable stored request during upgrade.', r?.id)
+        continue
+      }
+      const eng = r.engine ?? defaultEngineId
+      if (!eng) continue
+      const nextId = await reviewKey(r.pgn, settingsFor(r.preset, eng))
+      if (nextId !== r.id) out.push({ oldId: r.id, next: { ...r, id: nextId } })
+    } catch (e) {
+      console.warn('Skipping unreadable stored request during upgrade.', r?.id, e)
+    }
+  }
+  return out
+}
+
+async function runMigration(
+  backend: MigrationBackend,
+  loadBook: (() => Promise<OpeningBook>) | undefined,
+  defaultEngineId: string | undefined,
+  onProgress: ((done: number, total: number) => void) | undefined,
+  yieldBetweenBatches: boolean,
+): Promise<{ rebuilt: number; pruned: number }> {
+  const { reviews, requests } = await backend.readAll()
+  const { toPrune, toRebuild, currentReviewIds } = classifyStoredReviews(reviews, Boolean(loadBook))
+  const requestsToRekey = await planRequestRekeys(requests, defaultEngineId)
+  if (toPrune.length === 0 && toRebuild.length === 0 && requestsToRekey.length === 0) {
+    return { rebuilt: 0, pruned: 0 }
+  }
+
+  // Load the opening book before mutating anything so a failed fetch leaves storage untouched.
+  const book = toRebuild.length > 0 ? await loadBook!() : undefined
+
+  if (toPrune.length > 0 || requestsToRekey.length > 0) {
+    await backend.commitPruneAndRequests(toPrune, requestsToRekey, currentReviewIds)
+  }
+
+  let rebuilt = 0
+  if (toRebuild.length > 0 && book) {
+    onProgress?.(0, toRebuild.length)
+    let explain: ((review: Review, moveIndex: number) => Explanation | null) | undefined
+    let explainLoaded = false
+    let processed = 0
+    let sliceStart = Date.now()
+    for (let start = 0; start < toRebuild.length; start += REBUILD_BATCH_SIZE) {
+      const slice = toRebuild.slice(start, start + REBUILD_BATCH_SIZE)
+      const batchEntries: RebuiltEntry[] = []
+      for (const r of slice) {
+        try {
+          const up = await rebuildReview(r.pgn, r.review, book)
+          batchEntries.push({
+            oldId: r.id,
+            next: {
+              id: up.id,
+              pgn: up.pgn,
+              review: up.review,
+              summary: summarize(up.review),
+              createdAt: r.createdAt,
+            },
+          })
+        } catch (e) {
+          // Keep the existing review, link, and puzzles intact rather than deleting user data on a rebuild error.
+          console.warn('Could not rebuild stored review; keeping existing copy.', r.id, e)
+        }
+        processed++
+        onProgress?.(processed, toRebuild.length)
+        if (yieldBetweenBatches && Date.now() - sliceStart >= 16) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+          sliceStart = Date.now()
+        }
+      }
+      if (batchEntries.length > 0) {
+        const batchOldIds = new Set(batchEntries.filter((e) => e.oldId !== e.next.id).map((e) => e.oldId))
+        if (!explainLoaded && batchOldIds.size > 0 && (await backend.hasMatchingPuzzles(batchOldIds))) {
+          explain = (await import('./puzzles')).explainReviewMove
+          explainLoaded = true
+        }
+        rebuilt += await backend.commitRebuildBatch(batchEntries, explain)
+      }
+      if (yieldBetweenBatches && start + REBUILD_BATCH_SIZE < toRebuild.length) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        sliceStart = Date.now()
+      }
+    }
+  }
+  return { rebuilt, pruned: toPrune.length }
+}
 
 export interface ReviewStore {
   getReview(id: string): Promise<StoredReview | undefined>
@@ -160,87 +307,75 @@ export function memoryStore(maxEvals = MAX_CACHED_EVALS): ReviewStore {
     putRequest: async (r) => void requests.set(r.id, r),
     deleteRequest: async (id) => void requests.delete(id),
     resolveId: async (id) => aliases.get(id) ?? id,
-    pruneStale: async (loadBook, defaultEngineId, onProgress) => {
-      const toPrune: string[] = []
-      const toRebuild: StoredReview[] = []
-      for (const [id, r] of reviews) {
-        const v = r.review.schemaVersion
-        if (v === ANALYSIS_VERSION) continue
-        if (loadBook && v >= MIN_REBUILD_VERSION && v < ANALYSIS_VERSION) toRebuild.push(r)
-        else toPrune.push(id)
-      }
-      const requestsToRekey: Array<{ oldId: string; next: StoredRequest }> = []
-      for (const r of requests.values()) {
-        const eng = r.engine ?? defaultEngineId
-        if (!eng) continue
-        const nextId = await reviewKey(r.pgn, settingsFor(r.preset, eng))
-        if (nextId !== r.id) requestsToRekey.push({ oldId: r.id, next: { ...r, id: nextId } })
-      }
-      if (toPrune.length === 0 && toRebuild.length === 0 && requestsToRekey.length === 0) {
-        return { rebuilt: 0, pruned: 0 }
-      }
-      const idMap = new Map<string, string>()
-      const rebuiltByNewId = new Map<string, Review>()
-      const rebuiltEntries: Array<{ oldId: string; next: StoredReview }> = []
-      if (toRebuild.length > 0) {
-        const book = await loadBook!()
-        onProgress?.(0, toRebuild.length)
-        for (const [i, r] of toRebuild.entries()) {
-          try {
-            const up = await rebuildReview(r.pgn, r.review, book)
-            const next: StoredReview = {
-              id: up.id,
-              pgn: up.pgn,
-              review: up.review,
-              summary: summarize(up.review),
-              createdAt: r.createdAt,
+    pruneStale: (loadBook, defaultEngineId, onProgress) =>
+      runMigration(
+        {
+          readAll: async () => ({ reviews: [...reviews.values()], requests: [...requests.values()] }),
+          hasMatchingPuzzles: async (oldIds) =>
+            [...puzzles.values()].some((p) => p.puzzle !== null && oldIds.has(p.gameId)),
+          commitPruneAndRequests: async (toPrune, requestsToRekey, currentReviewIds) => {
+            for (const id of toPrune) {
+              reviews.delete(id)
+              meta.delete(id)
+              for (const [from, to] of aliases) {
+                if (from === id || to === id) aliases.delete(from)
+              }
             }
-            rebuiltEntries.push({ oldId: r.id, next })
-            rebuiltByNewId.set(next.id, next.review)
-            if (r.id !== next.id) idMap.set(r.id, next.id)
-          } catch {
-            toPrune.push(r.id)
-          }
-          onProgress?.(i + 1, toRebuild.length)
-        }
-      }
-      for (const id of toPrune) {
-        reviews.delete(id)
-        meta.delete(id)
-        for (const [from, to] of aliases) {
-          if (from === id || to === id) aliases.delete(from)
-        }
-      }
-      for (const { oldId, next } of rebuiltEntries) {
-        if (oldId !== next.id) {
-          reviews.delete(oldId)
-          meta.delete(oldId)
-        }
-        reviews.set(next.id, next)
-        meta.set(next.id, metaOf(next))
-      }
-      for (const { oldId, next } of requestsToRekey) {
-        requests.delete(oldId)
-        if (!reviews.has(next.id)) requests.set(next.id, next)
-        idMap.set(oldId, next.id)
-      }
-      if (idMap.size > 0) {
-        for (const [from, to] of aliases) {
-          const chained = idMap.get(to)
-          if (chained) aliases.set(from, chained)
-        }
-        for (const [oldId, newId] of idMap) aliases.set(oldId, newId)
-        const matchingPuzzles = [...puzzles.values()].filter((p) => idMap.has(p.gameId))
-        const explain = matchingPuzzles.some((p) => p.puzzle !== null)
-          ? (await import('./puzzles')).explainReviewMove
-          : undefined
-        for (const p of matchingPuzzles) {
-          const nextGameId = idMap.get(p.gameId)!
-          puzzles.set(p.id, refreshPuzzleForReview(p, nextGameId, rebuiltByNewId.get(nextGameId), explain))
-        }
-      }
-      return { rebuilt: rebuiltEntries.length, pruned: toPrune.length }
-    },
+            const reqMap = new Map<string, string>()
+            for (const { oldId, next } of requestsToRekey) {
+              if (!requests.has(oldId)) continue
+              requests.delete(oldId)
+              if (!currentReviewIds.has(next.id) && !reviews.has(next.id)) requests.set(next.id, next)
+              reqMap.set(oldId, next.id)
+            }
+            if (reqMap.size > 0) {
+              for (const [from, to] of aliases) {
+                const chained = reqMap.get(to)
+                if (chained) aliases.set(from, chained)
+              }
+              for (const [oldId, newId] of reqMap) aliases.set(oldId, newId)
+            }
+          },
+          commitRebuildBatch: async (entries, explain) => {
+            const committedMap = new Map<string, string>()
+            const rebuiltByNewId = new Map<string, Review>()
+            let committed = 0
+            for (const { oldId, next } of entries) {
+              if (!reviews.has(oldId)) continue
+              if (oldId !== next.id) {
+                reviews.delete(oldId)
+                meta.delete(oldId)
+                committedMap.set(oldId, next.id)
+              }
+              reviews.set(next.id, next)
+              meta.set(next.id, metaOf(next))
+              rebuiltByNewId.set(next.id, next.review)
+              committed++
+            }
+            if (committedMap.size > 0) {
+              for (const [from, to] of aliases) {
+                const chained = committedMap.get(to)
+                if (chained) aliases.set(from, chained)
+              }
+              for (const [oldId, newId] of committedMap) aliases.set(oldId, newId)
+              for (const [pid, p] of puzzles) {
+                const nextGameId = committedMap.get(p.gameId)
+                if (nextGameId) {
+                  puzzles.set(
+                    pid,
+                    refreshPuzzleForReview(p, nextGameId, rebuiltByNewId.get(nextGameId), explain),
+                  )
+                }
+              }
+            }
+            return committed
+          },
+        },
+        loadBook,
+        defaultEngineId,
+        onProgress,
+        false,
+      ),
     allPuzzles: async () => [...puzzles.values()],
     putPuzzles: async (rs) => void rs.forEach((r) => puzzles.set(r.id, r)),
     getEval: async (key, now = Date.now()) => {
@@ -279,10 +414,18 @@ interface Schema extends DBSchema {
   aliases: { key: string; value: { from: string; to: string } }
 }
 
+export interface DbLifecycleHooks {
+  /** Fired when another open tab holds an older schema version and blocks this tab's upgrade. */
+  onBlocked?: () => void
+  /** Fired when a newer tab asks to upgrade the schema and this tab closes its connection to let it proceed. */
+  onBlocking?: () => void
+}
+
 /** IndexedDB-backed store. */
 export async function indexedDbStore(
   name = 'chessreview',
   maxEvals = MAX_CACHED_EVALS,
+  hooks?: DbLifecycleHooks,
 ): Promise<ReviewStore> {
   const pending: Promise<void>[] = []
   const db = await openDB<Schema>(name, 4, {
@@ -315,6 +458,14 @@ export async function indexedDbStore(
       if (oldVersion < 4) {
         d.createObjectStore('aliases', { keyPath: 'from' })
       }
+    },
+    blocked() {
+      hooks?.onBlocked?.()
+    },
+    blocking(_currentVersion, _blockedVersion, event) {
+      // Close immediately so a newer tab upgrading the schema never hangs, and let the UI ask for a reload.
+      ;(event.target as IDBDatabase | null)?.close()
+      hooks?.onBlocking?.()
     },
   })
   await Promise.all(pending)
@@ -363,122 +514,92 @@ export async function indexedDbStore(
     putRequest: async (r) => void (await db.put('requests', r)),
     deleteRequest: (id) => db.delete('requests', id),
     resolveId: async (id) => (await db.get('aliases', id))?.to ?? id,
-    pruneStale: async (loadBook, defaultEngineId, onProgress) => {
-      const toPrune: string[] = []
-      const toRebuild: StoredReview[] = []
-      const currentReviewIds = new Set<string>()
-      {
-        const tx = db.transaction('reviews', 'readonly')
-        for (let c = await tx.store.openCursor(); c; c = await c.continue()) {
-          const v = c.value.review.schemaVersion
-          if (v === ANALYSIS_VERSION) {
-            currentReviewIds.add(c.value.id)
-            continue
-          }
-          if (loadBook && v >= MIN_REBUILD_VERSION && v < ANALYSIS_VERSION) toRebuild.push(c.value)
-          else toPrune.push(c.value.id)
-        }
-        await tx.done
-      }
-      const existingRequests = await db.getAll('requests')
-      const requestsToRekey: Array<{ oldId: string; next: StoredRequest }> = []
-      for (const r of existingRequests) {
-        const eng = r.engine ?? defaultEngineId
-        if (!eng) continue
-        const nextId = await reviewKey(r.pgn, settingsFor(r.preset, eng))
-        if (nextId !== r.id) requestsToRekey.push({ oldId: r.id, next: { ...r, id: nextId } })
-      }
-      if (toPrune.length === 0 && toRebuild.length === 0 && requestsToRekey.length === 0) {
-        return { rebuilt: 0, pruned: 0 }
-      }
-
-      const rebuiltEntries: Array<{ oldId: string; next: StoredReview }> = []
-      const rebuiltByNewId = new Map<string, Review>()
-      const idMap = new Map<string, string>()
-      if (toRebuild.length > 0) {
-        const book = await loadBook!()
-        onProgress?.(0, toRebuild.length)
-        let sliceStart = Date.now()
-        for (const [i, r] of toRebuild.entries()) {
-          try {
-            const up = await rebuildReview(r.pgn, r.review, book)
-            const next: StoredReview = {
-              id: up.id,
-              pgn: up.pgn,
-              review: up.review,
-              summary: summarize(up.review),
-              createdAt: r.createdAt,
+    pruneStale: (loadBook, defaultEngineId, onProgress) =>
+      runMigration(
+        {
+          readAll: async () => ({
+            reviews: await db.getAll('reviews'),
+            requests: await db.getAll('requests'),
+          }),
+          hasMatchingPuzzles: async (oldIds) =>
+            (await db.getAll('puzzles')).some((p) => p.puzzle !== null && oldIds.has(p.gameId)),
+          commitPruneAndRequests: async (toPrune, requestsToRekey, currentReviewIds) => {
+            const tx = db.transaction(['reviews', 'meta', 'requests', 'aliases'], 'readwrite')
+            const revs = tx.objectStore('reviews')
+            const metas = tx.objectStore('meta')
+            const reqs = tx.objectStore('requests')
+            const aliasStore = tx.objectStore('aliases')
+            const prunedSet = new Set(toPrune)
+            for (const id of toPrune) {
+              void revs.delete(id)
+              void metas.delete(id)
             }
-            rebuiltEntries.push({ oldId: r.id, next })
-            rebuiltByNewId.set(next.id, next.review)
-            currentReviewIds.add(next.id)
-            if (r.id !== next.id) idMap.set(r.id, next.id)
-          } catch {
-            toPrune.push(r.id)
-          }
-          onProgress?.(i + 1, toRebuild.length)
-          // Yield periodically during large upgrades so the browser stays responsive.
-          if (Date.now() - sliceStart >= 16) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 0))
-            sliceStart = Date.now()
-          }
-        }
-      }
-
-      // Load the lazy tactics explainer only if stored puzzles actually belong to a rebuilt review.
-      const existingPuzzles = idMap.size > 0 ? await db.getAll('puzzles') : []
-      const explain = existingPuzzles.some((p) => p.puzzle !== null && idMap.has(p.gameId))
-        ? (await import('./puzzles')).explainReviewMove
-        : undefined
-
-      const tx = db.transaction(['reviews', 'meta', 'requests', 'puzzles', 'aliases'], 'readwrite')
-      const revs = tx.objectStore('reviews')
-      const metas = tx.objectStore('meta')
-      const reqs = tx.objectStore('requests')
-      const aliasStore = tx.objectStore('aliases')
-      const prunedSet = new Set(toPrune)
-      for (const id of toPrune) {
-        void revs.delete(id)
-        void metas.delete(id)
-      }
-      for (const { oldId, next } of rebuiltEntries) {
-        if (oldId !== next.id) {
-          void revs.delete(oldId)
-          void metas.delete(oldId)
-        }
-        void revs.put(next)
-        void metas.put(metaOf(next))
-      }
-      for (const { oldId, next } of requestsToRekey) {
-        void reqs.delete(oldId)
-        if (!currentReviewIds.has(next.id)) void reqs.put(next)
-        idMap.set(oldId, next.id)
-      }
-      if (idMap.size > 0 || prunedSet.size > 0) {
-        for (let c = await aliasStore.openCursor(); c; c = await c.continue()) {
-          if (prunedSet.has(c.value.from) || prunedSet.has(c.value.to)) {
-            void c.delete()
-          } else {
-            const chained = idMap.get(c.value.to)
-            if (chained) void c.update({ from: c.value.from, to: chained })
-          }
-        }
-        for (const [oldId, newId] of idMap) void aliasStore.put({ from: oldId, to: newId })
-      }
-      if (idMap.size > 0) {
-        const puz = tx.objectStore('puzzles')
-        for (let c = await puz.openCursor(); c; c = await c.continue()) {
-          const nextGameId = idMap.get(c.value.gameId)
-          if (nextGameId) {
-            void c.update(
-              refreshPuzzleForReview(c.value, nextGameId, rebuiltByNewId.get(nextGameId), explain),
-            )
-          }
-        }
-      }
-      await tx.done
-      return { rebuilt: rebuiltEntries.length, pruned: toPrune.length }
-    },
+            const reqMap = new Map<string, string>()
+            for (const { oldId, next } of requestsToRekey) {
+              if (!(await reqs.get(oldId))) continue
+              void reqs.delete(oldId)
+              if (!currentReviewIds.has(next.id) && !(await revs.get(next.id))) void reqs.put(next)
+              reqMap.set(oldId, next.id)
+            }
+            if (reqMap.size > 0 || prunedSet.size > 0) {
+              for (let c = await aliasStore.openCursor(); c; c = await c.continue()) {
+                if (prunedSet.has(c.value.from) || prunedSet.has(c.value.to)) {
+                  void c.delete()
+                } else {
+                  const chained = reqMap.get(c.value.to)
+                  if (chained) void c.update({ from: c.value.from, to: chained })
+                }
+              }
+              for (const [oldId, newId] of reqMap) void aliasStore.put({ from: oldId, to: newId })
+            }
+            await tx.done
+          },
+          commitRebuildBatch: async (entries, explain) => {
+            const tx = db.transaction(['reviews', 'meta', 'puzzles', 'aliases'], 'readwrite')
+            const revs = tx.objectStore('reviews')
+            const metas = tx.objectStore('meta')
+            const aliasStore = tx.objectStore('aliases')
+            const committedMap = new Map<string, string>()
+            const rebuiltByNewId = new Map<string, Review>()
+            let committed = 0
+            for (const { oldId, next } of entries) {
+              // Skip if the old row was deleted or already upgraded by another tab while we were rebuilding.
+              if (!(await revs.get(oldId))) continue
+              if (oldId !== next.id) {
+                void revs.delete(oldId)
+                void metas.delete(oldId)
+                committedMap.set(oldId, next.id)
+              }
+              void revs.put(next)
+              void metas.put(metaOf(next))
+              rebuiltByNewId.set(next.id, next.review)
+              committed++
+            }
+            if (committedMap.size > 0) {
+              for (let c = await aliasStore.openCursor(); c; c = await c.continue()) {
+                const chained = committedMap.get(c.value.to)
+                if (chained) void c.update({ from: c.value.from, to: chained })
+              }
+              for (const [oldId, newId] of committedMap) void aliasStore.put({ from: oldId, to: newId })
+              const puz = tx.objectStore('puzzles')
+              for (let c = await puz.openCursor(); c; c = await c.continue()) {
+                const nextGameId = committedMap.get(c.value.gameId)
+                if (nextGameId) {
+                  void c.update(
+                    refreshPuzzleForReview(c.value, nextGameId, rebuiltByNewId.get(nextGameId), explain),
+                  )
+                }
+              }
+            }
+            await tx.done
+            return committed
+          },
+        },
+        loadBook,
+        defaultEngineId,
+        onProgress,
+        true,
+      ),
     allPuzzles: () => db.getAll('puzzles'),
     putPuzzles: async (rs) => {
       const tx = db.transaction('puzzles', 'readwrite')
@@ -536,15 +657,23 @@ export async function openStore(
     dbName?: string
     defaultEngineId?: string
     onProgress?: (done: number, total: number) => void
+    onBlocked?: () => void
+    onUnblocked?: () => void
+    onBlocking?: () => void
   },
 ): Promise<ReviewStore> {
   let store: ReviewStore
   try {
-    store = await indexedDbStore(opts?.dbName)
+    store = await indexedDbStore(opts?.dbName, MAX_CACHED_EVALS, {
+      onBlocked: opts?.onBlocked,
+      onBlocking: opts?.onBlocking,
+    })
   } catch (e) {
+    opts?.onUnblocked?.()
     console.warn('IndexedDB unavailable, reviews will not persist after this tab closes.', e)
     return memoryStore()
   }
+  opts?.onUnblocked?.()
   try {
     await store.pruneStale(loadBook, opts?.defaultEngineId, opts?.onProgress)
   } catch (e) {

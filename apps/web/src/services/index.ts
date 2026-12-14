@@ -14,34 +14,43 @@ let puzzles: Promise<PuzzleService> | undefined
 let live: LiveAnalysis | undefined
 const hosts = new Map<string, EngineHost>()
 
-export interface UpgradeProgress {
-  done: number
-  total: number
+export type StoreBanner =
+  { kind: 'blocked' } | { kind: 'upgrading'; done: number; total: number } | { kind: 'outdated' }
+
+let storeBanner: StoreBanner | null = null
+const bannerListeners = new Set<() => void>()
+
+function setStoreBanner(next: StoreBanner | null): void {
+  storeBanner = next
+  for (const l of [...bannerListeners]) l()
 }
 
-let upgradeProgress: UpgradeProgress | null = null
-const upgradeListeners = new Set<() => void>()
-
-function setUpgradeProgress(p: UpgradeProgress | null): void {
-  upgradeProgress = p
-  for (const l of [...upgradeListeners]) l()
+/** Subscribes to database upgrade / multi-tab status banners (for `useSyncExternalStore`). */
+export function onStoreBanner(listener: () => void): () => void {
+  bannerListeners.add(listener)
+  return () => bannerListeners.delete(listener)
 }
 
-/** Subscribes to in-place review-upgrade progress on startup (for `useSyncExternalStore`). */
-export function onUpgradeProgress(listener: () => void): () => void {
-  upgradeListeners.add(listener)
-  return () => upgradeListeners.delete(listener)
-}
-
-export function getUpgradeProgress(): UpgradeProgress | null {
-  return upgradeProgress
+export function getStoreBanner(): StoreBanner | null {
+  return storeBanner
 }
 
 function getStore(): Promise<ReviewStore> {
   return (store ??= openStore(loadBook, {
     defaultEngineId: ENGINE_ID,
-    onProgress: (done, total) => setUpgradeProgress({ done, total }),
-  }).finally(() => setUpgradeProgress(null)))
+    onBlocked: () => {
+      if (storeBanner?.kind !== 'outdated') setStoreBanner({ kind: 'blocked' })
+    },
+    onUnblocked: () => {
+      if (storeBanner?.kind === 'blocked') setStoreBanner(null)
+    },
+    onProgress: (done, total) => {
+      if (storeBanner?.kind !== 'outdated') setStoreBanner({ kind: 'upgrading', done, total })
+    },
+    onBlocking: () => setStoreBanner({ kind: 'outdated' }),
+  }).finally(() => {
+    if (storeBanner?.kind !== 'outdated') setStoreBanner(null)
+  }))
 }
 
 /** One pool per engine build, made on first use: reviews and live analysis share it. */
