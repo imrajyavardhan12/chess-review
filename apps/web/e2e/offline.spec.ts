@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
@@ -9,6 +10,31 @@ const SHORT = `[White "Légal"]
 1.e4 e5 2.Nf3 d6 3.Bc4 Bg4 4.Nc3 g6 5.Nxe5 Bxd1 6.Bxf7+ Ke7 7.Nd5# 1-0`
 
 const SW = fileURLToPath(new URL('../dist/sw.js', import.meta.url))
+const SERVER_SCRIPT = fileURLToPath(new URL('../../../scripts/serve-dist.mjs', import.meta.url))
+
+/** Starts a dedicated production-header static server on an ephemeral port so tests can truly shut it down offline. */
+async function startTempServer(): Promise<{ url: string; stop: () => Promise<void> }> {
+  const child: ChildProcess = spawn(process.execPath, [SERVER_SCRIPT], {
+    env: { ...process.env, PORT: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const url = await new Promise<string>((resolve, reject) => {
+    let out = ''
+    child.stdout!.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8')
+      const m = out.match(/on (http:\/\/127\.0\.0\.1:\d+)/)
+      if (m?.[1]) resolve(m[1])
+    })
+    child.once('exit', (code) => reject(new Error(`temp server exited early with code ${String(code)}`)))
+  })
+  const stop = () =>
+    new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) return resolve()
+      child.once('exit', () => resolve())
+      child.kill()
+    })
+  return { url, stop }
+}
 
 test.use({ serviceWorkers: 'allow' })
 
@@ -26,27 +52,32 @@ async function untilControlled(page: Page) {
 }
 
 test('reviews a pasted PGN with no network, once the app has been opened', async ({ page, context }) => {
-  const problems = watchForProblems(page)
-  await page.goto('/')
-  await untilControlled(page)
+  const server = await startTempServer()
+  try {
+    const problems = watchForProblems(page)
+    await page.goto(server.url)
+    await untilControlled(page)
 
-  await context.setOffline(true)
-  await page.reload()
-  await page.getByText('Paste a PGN instead').click()
-  await page.getByLabel('PGN').fill(SHORT)
-  await page.getByRole('button', { name: 'Review PGN' }).click()
-  await expect(page.locator('.review')).toBeVisible()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Légal vs Saint Brie')
-  await expect(page.locator('.title p')).toContainText('C41') // opening data came from the cache too
+    // Shut down the HTTP server so the app origin is genuinely unreachable across all browser engines.
+    await server.stop()
+    await context.route('https://api.chess.com/**', (route) => route.abort('internetdisconnected'))
+    await page.reload()
+    await page.getByText('Paste a PGN instead').click()
+    await page.getByLabel('PGN').fill(SHORT)
+    await page.getByRole('button', { name: 'Review PGN' }).click()
+    await expect(page.locator('.review')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Légal vs Saint Brie')
+    await expect(page.locator('.title p')).toContainText('C41') // opening data came from the cache too
+    expect(problems).toEqual([])
 
-  // Requests to other origins are not answered from the cache: chess.com still needs the network.
-  await page.goto('/')
-  await page.getByLabel('chess.com username').fill('someone')
-  await page.getByRole('button', { name: 'Load games' }).click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  expect(
-    problems.filter((p) => !p.includes('api.chess.com') && !p.includes('ERR_INTERNET_DISCONNECTED')),
-  ).toEqual([])
+    // Requests to other origins are not answered from the cache: chess.com still needs the network.
+    await page.goto(server.url)
+    await page.getByLabel('chess.com username').fill('someone')
+    await page.getByRole('button', { name: 'Load games' }).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+  } finally {
+    await server.stop()
+  }
 })
 
 test('offers a new version without swapping it in, and switches on reload', async ({ page }) => {

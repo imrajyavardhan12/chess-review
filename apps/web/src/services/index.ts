@@ -14,6 +14,20 @@ let puzzles: Promise<PuzzleService> | undefined
 let live: LiveAnalysis | undefined
 const hosts = new Map<string, EngineHost>()
 
+if (typeof addEventListener === 'function') {
+  addEventListener('pagehide', () => {
+    void service?.then((s) => s.suspend())
+    for (const h of hosts.values()) h.shutdown()
+  })
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return
+    void service?.then((s) => {
+      s.resume()
+      void s.resumePending()
+    })
+  })
+}
+
 export type StoreBanner =
   { kind: 'blocked' } | { kind: 'upgrading'; done: number; total: number } | { kind: 'outdated' }
 

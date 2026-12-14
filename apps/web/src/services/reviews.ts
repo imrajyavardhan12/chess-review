@@ -62,6 +62,7 @@ export class ReviewService {
   private savedAt = new Map<string, number>()
   private queue: Promise<unknown> = Promise.resolve()
   private watchers = new Set<() => void>()
+  private unloading = false
   /** How many reviews have finished in this session; lets lists know when to refresh. */
   completed = 0
   /** Monotonic counter bumped whenever stored reviews or puzzles change (finish, import, delete, restore, clear). */
@@ -206,6 +207,16 @@ export class ReviewService {
   onChange(listener: () => void): () => void {
     this.watchers.add(listener)
     return () => this.watchers.delete(listener)
+  }
+
+  /** Marks the tab as unloading so worker teardown errors are ignored and pending requests stay saved. */
+  suspend(): void {
+    this.unloading = true
+  }
+
+  /** Re-enables normal error reporting if a page returns from bfcache. */
+  resume(): void {
+    this.unloading = false
   }
 
   /** Cancels every running and waiting review. */
@@ -527,6 +538,7 @@ export class ReviewService {
       this.set(id, { status: 'done', review })
     }
     this.queue = this.queue.then(run).catch(async (e: unknown) => {
+      if (this.unloading) return
       if (e instanceof AnalysisAborted) {
         if (this.jobs.get(id) === job) {
           await this.deps.store.deleteRequest(id)
