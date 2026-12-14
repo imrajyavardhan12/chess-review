@@ -218,4 +218,25 @@ describe('UciEngine', () => {
     await expect(p).rejects.toThrow(/worker crashed/)
     await expect(e.analyse({ fen: START, depth: 5, nodes: 5 })).rejects.toThrow(/worker crashed/)
   })
+
+  it('rejects an in-flight search immediately when disposed instead of waiting for timeout', async () => {
+    const t = new FakeTransport((cmd, reply) => {
+      if (cmd === 'uci') reply('uciok')
+      if (cmd === 'isready') reply('readyok')
+      // never answers "go"
+    })
+    const e = await UciEngine.start(t, { searchTimeoutMs: 60_000 })
+    const inflight = e.analyse({ fen: START, depth: 5, nodes: 5 })
+    await new Promise((r) => setTimeout(r, 5))
+    e.dispose()
+    const outcome = await Promise.race([
+      inflight.then(
+        () => 'resolved',
+        (err) => (err instanceof EngineError ? 'engine-error' : 'other-error'),
+      ),
+      new Promise<string>((r) => setTimeout(() => r('hung'), 50)),
+    ])
+    expect(outcome).toBe('engine-error')
+    await expect(e.analyse({ fen: START, depth: 5, nodes: 5 })).rejects.toBeInstanceOf(EngineError)
+  })
 })
