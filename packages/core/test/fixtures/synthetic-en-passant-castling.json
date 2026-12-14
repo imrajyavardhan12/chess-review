@@ -328,7 +328,7 @@
     "loss": 41.66,
     "cp_loss": 561,
     "accuracy": 13.65,
-    "label": "Miss",
+    "label": "Blunder",
     "phase": "opening",
     "gap": null
    },
@@ -515,7 +515,7 @@
     "loss": 14.33,
     "cp_loss": 160,
     "accuracy": 52.11,
-    "label": "Miss",
+    "label": "Mistake",
     "phase": "opening",
     "gap": null
    },
@@ -532,7 +532,7 @@
     "loss": 11.67,
     "cp_loss": 129,
     "accuracy": 58.91,
-    "label": "Miss",
+    "label": "Mistake",
     "phase": "opening",
     "gap": null
    }
@@ -544,18 +544,18 @@
   "counts": {
    "white": {
     "Book": 2,
-    "Miss": 2,
+    "Blunder": 1,
     "Excellent": 2,
     "Good": 1,
     "Best": 1,
-    "Mistake": 1
+    "Mistake": 2
    },
    "black": {
     "Book": 1,
     "Blunder": 1,
     "Good": 2,
     "Excellent": 3,
-    "Miss": 1
+    "Mistake": 1
    }
   },
   "phases": {
