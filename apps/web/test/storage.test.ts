@@ -275,4 +275,21 @@ describe('upgrading from earlier storage versions', () => {
     expect((await store.summaries(['r1'])).get('r1')?.accuracy.white).toBe(90)
     expect((await store.allPuzzles()).map((p) => [p.id, p.progress.attempts])).toEqual([['p1', 2]])
   })
+
+  it('skips a malformed v2 review record during v3 metadata backfill without hiding the rest', async () => {
+    const name = `upgrade-v2-bad-${Math.random()}`
+    const old = await openDB(name, 2, {
+      upgrade(d) {
+        d.createObjectStore('reviews', { keyPath: 'id' })
+        d.createObjectStore('requests', { keyPath: 'id' })
+        d.createObjectStore('puzzles', { keyPath: 'id' })
+      },
+    })
+    await old.put('reviews', stored('r1', review([50, 55], { white: 'Ann', black: 'Bob', result: '1-0' })))
+    await old.put('reviews', { id: 'r2', pgn: '1. e4 *', review: null, summary: null, createdAt: 2 })
+    await old.put('reviews', stored('r3', review([50, 45], { white: 'Cal', black: 'Dan', result: '0-1' })))
+    old.close()
+    const store = await indexedDbStore(name)
+    expect((await store.allMeta()).map((m) => m.id).sort()).toEqual(['r1', 'r3'])
+  })
 })

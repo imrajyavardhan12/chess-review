@@ -53,6 +53,8 @@ export interface Progress {
 /** Downloads, verifies, keeps and removes the full engine. */
 export class FullEngineStore {
   private objectUrl: string | null = null
+  private pendingUrl: Promise<string | null> | null = null
+  private generation = 0
 
   constructor(
     readonly manifest: EngineManifest,
@@ -115,16 +117,31 @@ export class FullEngineStore {
   }
 
   /** A URL the engine workers can load the verified file from, or null if it is not installed. */
-  async url(): Promise<string | null> {
-    if (this.objectUrl) return this.objectUrl
-    if (!this.caches) return null
-    const hit = await (await this.caches.open(CACHE)).match(this.key)
-    if (!hit) return null
-    this.objectUrl = URL.createObjectURL(await hit.blob())
-    return this.objectUrl
+  url(): Promise<string | null> {
+    if (this.objectUrl) return Promise.resolve(this.objectUrl)
+    if (this.pendingUrl) return this.pendingUrl
+    if (!this.caches) return Promise.resolve(null)
+    const gen = this.generation
+    const pending = (async () => {
+      const hit = await (await this.caches!.open(CACHE)).match(this.key)
+      if (!hit || this.generation !== gen) return null
+      const created = URL.createObjectURL(await hit.blob())
+      if (this.generation !== gen) {
+        URL.revokeObjectURL(created)
+        return null
+      }
+      this.objectUrl = created
+      return created
+    })().finally(() => {
+      if (this.pendingUrl === pending) this.pendingUrl = null
+    })
+    this.pendingUrl = pending
+    return pending
   }
 
   async remove(): Promise<void> {
+    this.generation++
+    this.pendingUrl = null
     if (this.objectUrl) URL.revokeObjectURL(this.objectUrl)
     this.objectUrl = null
     await this.caches?.delete(CACHE)

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { EngineDownloadError, FullEngineStore, manifestFrom } from '../src/services/full-engine'
 
 /** Cache Storage in memory, enough for the store. */
@@ -117,5 +117,20 @@ describe('FullEngineStore', () => {
     const store = new FullEngineStore({ url: 'x', bytes: 1, sha256: 'a'.repeat(64) }, undefined, serve(bytes))
     expect(await store.installed()).toBe(false)
     await expect(store.install()).rejects.toThrow(/cannot store the engine/)
+  })
+
+  it('creates only one blob URL when two workers call url() concurrently', async () => {
+    const { store } = await setup()
+    await store.install()
+    const spy = vi.spyOn(URL, 'createObjectURL')
+    try {
+      const [a, b] = await Promise.all([store.url(), store.url()])
+      expect(a).not.toBeNull()
+      expect(a).toBe(b)
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+      await store.remove()
+    }
   })
 })
