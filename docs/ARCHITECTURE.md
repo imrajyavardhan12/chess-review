@@ -67,7 +67,8 @@ the same recorded evaluations.
 
 `reviewKey(pgn, settings)` hashes the PGN, depth, node limit, hash size, engine build and
 `ANALYSIS_VERSION`. Same inputs, same id, on any device. When the rules or the `Review` shape change,
-bump `ANALYSIS_VERSION`: old ids stop matching and stale stored reviews are pruned at startup.
+bump `ANALYSIS_VERSION`: v4+ stored reviews are rebuilt in place at startup (in atomic batches, with
+old→new id aliases so existing links still work) and only pre-v4 reviews without engine lines are pruned.
 
 ### 7. Persistence and resilience
 
