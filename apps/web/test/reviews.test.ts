@@ -594,4 +594,119 @@ describe('ReviewService', () => {
       expect(service.active()).toEqual([])
     }
   })
+
+  it('aborts a running job and keeps the imported review when importReview arrives mid-analysis', async () => {
+    const seed = setup()
+    const seedId = await seed.service.start(PGN, 'quick')
+    const seedState = await finish(seed.service, seedId)
+    expect(seedState.status).toBe('done')
+    if (seedState.status !== 'done') return
+
+    // Case 1: importReview arrives while the engine is mid-search.
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { service, store } = setup({ gate })
+    const id = await service.start(PGN, 'quick')
+    await new Promise((r) => setTimeout(r, 10))
+    await service.importReview(id, PGN, seedState.review)
+    release()
+    await new Promise((r) => setTimeout(r, 50))
+    expect((await service.open(id)).status).toBe('done')
+    expect(await store.getReview(id)).toBeDefined()
+    expect(await store.getRequest(id)).toBeUndefined()
+    expect(service.active()).toEqual([])
+
+    // Case 2: importReview arrives while the old job is awaiting putReview (must not delete the imported review).
+    let releasePut!: () => void
+    const putGate = new Promise<void>((r) => (releasePut = r))
+    let putEntered!: () => void
+    const onPutEntered = new Promise<void>((r) => (putEntered = r))
+    const { store: store2, make: make2 } = setup()
+    let firstPut = true
+    const gatedStore: ReviewStore = {
+      ...store2,
+      putReview: async (r) => {
+        if (firstPut) {
+          firstPut = false
+          putEntered()
+          await putGate
+        }
+        return store2.putReview(r)
+      },
+    }
+    const service2 = make2(gatedStore)
+    const id2 = await service2.start(PGN, 'quick')
+    await onPutEntered
+    await service2.importReview(id2, PGN, seedState.review)
+    releasePut()
+    await new Promise((r) => setTimeout(r, 50))
+    expect((await service2.open(id2)).status).toBe('done')
+    expect(await store2.getReview(id2)).toBeDefined()
+    expect(await store2.getRequest(id2)).toBeUndefined()
+    expect(service2.active()).toEqual([])
+  })
+
+  it('does not relaunch or serve deleted data when clearAll or deleteReview races resumePending or open', async () => {
+    // Case 1: clearAll() while resumePending() -> open(id) is reading getRequest (reads old request first, then waits).
+    {
+      const { store, make } = setup()
+      const id = await make().idFor(PGN, 'quick')
+      await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 1 })
+      let reqEntered!: () => void
+      const onReqEntered = new Promise<void>((r) => (reqEntered = r))
+      let releaseReq!: () => void
+      const reqGate = new Promise<void>((r) => (releaseReq = r))
+      const slow: ReviewStore = {
+        ...store,
+        getRequest: async (k) => {
+          const val = await store.getRequest(k)
+          reqEntered()
+          await reqGate
+          return val
+        },
+      }
+      const service = make(slow)
+      const resuming = service.resumePending()
+      await onReqEntered
+      await service.clearAll()
+      releaseReq()
+      await resuming
+      await new Promise((r) => setTimeout(r, 50))
+      expect(service.active()).toEqual([])
+      expect(await store.allReviews()).toEqual([])
+      expect(await store.allRequests()).toEqual([])
+    }
+
+    // Case 2: deleteReview(id) while open(id) is reading getReview (reads old review first, then waits).
+    {
+      const seed = setup()
+      const id = await seed.service.start(PGN, 'quick')
+      const seedState = await finish(seed.service, id)
+      expect(seedState.status).toBe('done')
+      if (seedState.status !== 'done') return
+
+      const { store, make } = setup()
+      await make().importReview(id, PGN, seedState.review)
+      let revEntered!: () => void
+      const onRevEntered = new Promise<void>((r) => (revEntered = r))
+      let releaseRev!: () => void
+      const revGate = new Promise<void>((r) => (releaseRev = r))
+      const slow: ReviewStore = {
+        ...store,
+        getReview: async (k) => {
+          const val = await store.getReview(k)
+          revEntered()
+          await revGate
+          return val
+        },
+      }
+      const service = make(slow)
+      const opening = service.open(id)
+      await onRevEntered
+      await service.deleteReview(id)
+      releaseRev()
+      expect(await opening).toEqual({ status: 'missing' })
+      expect(await service.open(id)).toEqual({ status: 'missing' })
+    }
+  })
 })
