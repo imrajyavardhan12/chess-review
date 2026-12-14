@@ -215,8 +215,12 @@ export async function validateReviewEntry(
   const expectedId = await reviewKey(pgn, review.settings, schemaVersion)
   if (rawId !== expectedId) fail('its id does not match its game and settings')
   if (canRebuild && loadBook) {
-    const rebuilt = await rebuildReview(pgn, review, await loadBook())
-    return { ...rebuilt, rebuilt: true }
+    try {
+      const rebuilt = await rebuildReview(pgn, review, await loadBook())
+      return { ...rebuilt, rebuilt: true }
+    } catch {
+      return fail('its engine moves do not match its PGN')
+    }
   }
   return { id: expectedId, pgn, review, rebuilt: false }
 }

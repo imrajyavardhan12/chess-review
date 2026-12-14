@@ -70,9 +70,21 @@ export interface GameFacts {
 /** The class of a PGN TimeControl, by the usual rule: base time plus 40 increments. */
 export function timeClass(tc: string | undefined): TimeClass {
   if (!tc || tc === '-' || tc === '?') return 'unknown'
-  if (tc.includes('/')) return 'daily'
-  const [base, inc = '0'] = tc.split('+')
-  const seconds = Number(base) + 40 * Number(inc)
+  const first = tc.trim().split(':')[0] ?? ''
+  let seconds: number
+  if (first.includes('/')) {
+    const m = /^(\d+)\/(\d+)(?:\+(\d+))?$/.exec(first)
+    if (!m) return 'unknown'
+    const moves = Number(m[1])
+    const base = Number(m[2])
+    const inc = m[3] ? Number(m[3]) : 0
+    if (moves <= 0) return 'unknown'
+    if (base / moves >= 86_400) return 'daily'
+    seconds = base + 40 * inc
+  } else {
+    const [base, inc = '0'] = first.split('+')
+    seconds = Number(base) + 40 * Number(inc)
+  }
   if (!Number.isFinite(seconds)) return 'unknown'
   if (seconds < 180) return 'bullet'
   if (seconds < 480) return 'blitz'
@@ -266,11 +278,10 @@ function groupBy<K extends string>(games: GameFacts[], key: (g: GameFacts) => K)
   return out
 }
 
-/** Orders games oldest first: by date where known, then by when they were reviewed. */
+/** Orders games oldest first: by date where known, else by when they were reviewed. */
 export function chronological(games: readonly GameFacts[]): GameFacts[] {
   return [...games].sort(
-    (a, b) =>
-      (a.date ?? '').localeCompare(b.date ?? '') || a.reviewedAt - b.reviewedAt || a.id.localeCompare(b.id),
+    (a, b) => gameTimestamp(a) - gameTimestamp(b) || a.reviewedAt - b.reviewedAt || a.id.localeCompare(b.id),
   )
 }
 

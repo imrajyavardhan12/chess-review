@@ -107,6 +107,11 @@ describe('JSON export and import', () => {
         async () => book,
       ),
     ).rejects.toThrow(/older analysis rules/)
+    // A tampered v4+ export with an illegal bestUci must fail with ReviewFileError, not a raw chess.js error.
+    const badMoves = oldReview.moves.map((m, i) => (i === 0 ? { ...m, bestUci: 'a1h8' } : m))
+    await expect(
+      importJson(exportJson(oldId, pgn, { ...oldReview, moves: badMoves }), async () => book),
+    ).rejects.toBeInstanceOf(ReviewFileError)
   })
 
   it('refuses files that are not reviews, or not this version, with a reason', async () => {
