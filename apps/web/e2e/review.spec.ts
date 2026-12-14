@@ -321,8 +321,10 @@ test('win-chance graphs label White ahead at the top and Black ahead at the bott
   await page.goto('/')
   const sampleTop = page.locator('.sample-axis.top')
   const sampleBottom = page.locator('.sample-axis.bottom')
-  await expect(sampleTop).toHaveText('White ahead')
-  await expect(sampleBottom).toHaveText('Black ahead')
+  await expect(sampleTop).toHaveText('↑ White ahead')
+  await expect(sampleBottom).toHaveText('↓ Black ahead')
+  await expect(sampleTop.locator('[aria-hidden="true"]')).toHaveText(/↑/)
+  await expect(sampleBottom.locator('[aria-hidden="true"]')).toHaveText(/↓/)
   expect((await sampleTop.boundingBox())!.y).toBeLessThan((await sampleBottom.boundingBox())!.y)
 
   await page.getByText('Paste a PGN instead').click()
@@ -332,8 +334,10 @@ test('win-chance graphs label White ahead at the top and Black ahead at the bott
 
   const traceTop = page.locator('.trace-axis.top')
   const traceBottom = page.locator('.trace-axis.bottom')
-  await expect(traceTop).toHaveText('White ahead')
-  await expect(traceBottom).toHaveText('Black ahead')
+  await expect(traceTop).toHaveText('↑ White ahead')
+  await expect(traceBottom).toHaveText('↓ Black ahead')
+  await expect(traceTop.locator('[aria-hidden="true"]')).toHaveText(/↑/)
+  await expect(traceBottom.locator('[aria-hidden="true"]')).toHaveText(/↓/)
   expect((await traceTop.boundingBox())!.y).toBeLessThan((await traceBottom.boundingBox())!.y)
 })
 
@@ -401,6 +405,8 @@ test('keeps at least three full move rows inside the desktop viewport alongside 
   ]) {
     await page.setViewportSize(vp)
     await page.evaluate(() => window.scrollTo(0, 0))
+    const controls = (await page.locator('.controls').boundingBox())!
+    expect(controls.y + controls.height).toBeLessThanOrEqual(vp.height)
     const visibleRows = await page.evaluate((vh) => {
       const list = document.querySelector('.moves')!
       const lb = list.getBoundingClientRect()
@@ -412,4 +418,10 @@ test('keeps at least three full move rows inside the desktop viewport alongside 
     }, vp.height)
     expect(visibleRows).toBeGreaterThanOrEqual(3)
   }
+
+  // On a 390 px phone, the commentary action button keeps its 44 px touch target.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const showBest = page.locator('.comment-actions button.secondary')
+  await expect(showBest).toBeVisible()
+  expect((await showBest.boundingBox())!.height).toBeGreaterThanOrEqual(44)
 })

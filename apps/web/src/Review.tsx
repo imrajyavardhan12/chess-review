@@ -817,7 +817,7 @@ function Commentary({
           {((move.bestUci && move.bestUci !== move.uci) || (tactic && tactic.line.length > 0)) && (
             <div className="comment-actions">
               {move.bestUci && move.bestUci !== move.uci && (
-                <button className="secondary sm" onClick={onToggleBest}>
+                <button className="secondary" onClick={onToggleBest}>
                   {bestShown ? 'Back to the game' : `Show ${move.bestSan} instead`}
                 </button>
               )}

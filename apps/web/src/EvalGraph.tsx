@@ -88,8 +88,12 @@ export function EvalGraph({
           <line x1={x(hover)} x2={x(hover)} y1={0} y2={h} className="trace-hover" />
         )}
       </svg>
-      <span className="trace-axis top">White ahead</span>
-      <span className="trace-axis bottom">Black ahead</span>
+      <span className="trace-axis top">
+        <span aria-hidden="true">↑ </span>White ahead
+      </span>
+      <span className="trace-axis bottom">
+        <span aria-hidden="true">↓ </span>Black ahead
+      </span>
       {hover !== null && (
         <div className="trace-tip" style={{ left: tipLeft }}>
           {hm ? (

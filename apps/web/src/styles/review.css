@@ -673,10 +673,14 @@ kbd {
     margin-top: var(--s-2);
   }
   .stage {
-    grid-template-columns: minmax(0, max(380px, calc(100vh - 340px))) minmax(380px, 1fr);
+    grid-template-columns: minmax(0, max(380px, calc(100vh - 316px))) minmax(380px, 1fr);
   }
   .boardcol {
-    max-width: max(380px, calc(100vh - 340px));
+    max-width: max(380px, calc(100vh - 316px));
+  }
+  /* Align the bottom of the move list with the board controls, leaving the shortcuts line below. */
+  .panel {
+    margin-bottom: 30px;
   }
   .psum {
     padding: var(--s-3) var(--s-4) var(--s-3) 0;
@@ -721,6 +725,11 @@ kbd {
   .comment > .nums {
     margin-top: var(--s-2);
     font-size: var(--fs-xs);
+  }
+  .comment-actions .secondary {
+    height: 36px;
+    padding: 0 14px;
+    font-size: var(--fs-sm);
   }
   .mcell {
     padding: 7px 10px;
