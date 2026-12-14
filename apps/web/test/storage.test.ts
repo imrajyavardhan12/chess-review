@@ -701,4 +701,52 @@ describe('upgrading from earlier storage versions', () => {
       warn.mockRestore()
     }
   })
+
+  it('drops a leftover v5 request whose rebuildable review is already stored without writing a new request or alias', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const bookData = JSON.parse(
+      readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+    ) as BookData
+    const book = createBook(bookData)
+    const v6Id = await reviewKey(sample.pgn, sample.review.settings)
+
+    for (const store of [memoryStore(), await indexedDbStore(`leftover-req-${Math.random()}`)]) {
+      // Finished v5 review AND a leftover v5 request with the exact same id.
+      await store.putReview({
+        id: sample.id,
+        pgn: sample.pgn,
+        review: sample.review,
+        summary: summarize(sample.review),
+        createdAt: 1,
+      })
+      await store.putRequest({
+        id: sample.id,
+        pgn: sample.pgn,
+        preset: 'standard',
+        engine: sample.review.settings.engine,
+        createdAt: 1,
+      })
+
+      // Opening book fails on startup: leftover request must be deleted, no v6 request created,
+      // and no alias X -> Y written (so opening X in this session still finds the stored v5 review).
+      await expect(
+        store.pruneStale(async () => {
+          throw new TypeError('Failed to fetch')
+        }, sample.review.settings.engine),
+      ).rejects.toThrow(TypeError)
+
+      expect(await store.getRequest(sample.id)).toBeUndefined()
+      expect(await store.getRequest(v6Id)).toBeUndefined()
+      expect(await store.resolveId(sample.id)).toBe(sample.id)
+      expect((await store.getReview(sample.id))?.review.schemaVersion).toBe(5)
+
+      // Next start when the book loads: rebuild upgrades X -> Y and writes the alias.
+      const res = await store.pruneStale(async () => book, sample.review.settings.engine)
+      expect(res).toEqual({ rebuilt: 1, pruned: 0 })
+      expect(await store.resolveId(sample.id)).toBe(v6Id)
+      expect((await store.getReview(v6Id))?.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    }
+  })
 })

@@ -72,7 +72,11 @@ export function refreshPuzzleForReview(
   const mv = review.moves[record.puzzle.moveIndex]
   if (!mv) return { ...record, gameId: nextGameId }
   const nextPuzzle = { ...record.puzzle, label: mv.label }
-  if (!explain) return { ...record, gameId: nextGameId, puzzle: nextPuzzle }
+  if (!explain) {
+    return record.tactic !== null
+      ? { ...record, gameId: nextGameId, perspective: undefined, puzzle: nextPuzzle }
+      : { ...record, gameId: nextGameId, puzzle: nextPuzzle }
+  }
   const { tactic, perspective } = puzzleTactic(explain(review, record.puzzle.moveIndex))
   return { ...record, gameId: nextGameId, tactic, perspective, puzzle: nextPuzzle }
 }

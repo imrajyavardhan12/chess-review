@@ -182,7 +182,6 @@ async function runMigration(
   if (toRebuild.length > 0 && book) {
     onProgress?.(0, toRebuild.length)
     let explain: ((review: Review, moveIndex: number) => Explanation | null) | undefined
-    let explainLoaded = false
     let processed = 0
     let sliceStart = Date.now()
     for (let start = 0; start < toRebuild.length; start += REBUILD_BATCH_SIZE) {
@@ -214,8 +213,7 @@ async function runMigration(
       }
       if (batchEntries.length > 0) {
         const batchOldIds = new Set(batchEntries.filter((e) => e.oldId !== e.next.id).map((e) => e.oldId))
-        if (!explainLoaded && batchOldIds.size > 0 && (await backend.hasMatchingPuzzles(batchOldIds))) {
-          explainLoaded = true
+        if (!explain && batchOldIds.size > 0 && (await backend.hasMatchingPuzzles(batchOldIds))) {
           try {
             explain = (await import('./puzzles')).explainReviewMove
           } catch (e) {
@@ -353,6 +351,8 @@ export function memoryStore(maxEvals = MAX_CACHED_EVALS): ReviewStore {
             for (const { oldId, next } of requestsToRekey) {
               if (!requests.has(oldId)) continue
               requests.delete(oldId)
+              const existing = reviews.get(oldId)
+              if (existing && existing.review.schemaVersion >= MIN_REBUILD_VERSION) continue
               if (!currentReviewIds.has(next.id) && !reviews.has(next.id)) requests.set(next.id, next)
               reqMap.set(oldId, next.id)
             }
@@ -605,6 +605,8 @@ export async function indexedDbStore(
             for (const { oldId, next } of requestsToRekey) {
               if (!(await reqs.get(oldId))) continue
               void reqs.delete(oldId)
+              const existing = await revs.get(oldId)
+              if (existing && existing.review.schemaVersion >= MIN_REBUILD_VERSION) continue
               if (!currentReviewIds.has(next.id) && !(await revs.get(next.id))) void reqs.put(next)
               reqMap.set(oldId, next.id)
             }
