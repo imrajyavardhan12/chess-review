@@ -158,21 +158,26 @@ export class ReviewService {
   }
 
   /** Keeps a review read from a file, checked by `importJson`, as if it had been made here. */
-  async importReview(id: string, pgn: string, review: Review): Promise<void> {
+  async importReview(id: string, pgn: string, review: Review, previousId?: string): Promise<void> {
     const seq = ++this.mutationSeq
     this.savedAt.set(id, seq)
     this.starting.delete(id)
     this.opening.delete(id)
     const prev = this.jobs.get(id)
     if (prev?.state.status === 'running') prev.controller.abort()
-    await this.deps.store.putReview({
-      id,
-      pgn,
-      review,
-      summary: summarize(review),
-      createdAt: (this.deps.now ?? Date.now)(),
-    })
+    const aliases = previousId && previousId !== id ? { [previousId]: id } : undefined
+    await this.deps.store.putReview(
+      {
+        id,
+        pgn,
+        review,
+        summary: summarize(review),
+        createdAt: (this.deps.now ?? Date.now)(),
+      },
+      aliases,
+    )
     await this.deps.store.deleteRequest(id)
+    if (previousId && previousId !== id) await this.deps.store.deleteRequest(previousId)
     if (this.wasInvalidated(id, seq)) {
       await this.deps.store.deleteReview(id)
       return
@@ -318,6 +323,7 @@ export class ReviewService {
           summary: summarize(r.review),
           createdAt: r.createdAt,
         })),
+        imported.aliases,
       )
       for (const r of imported.reviews) {
         if (this.jobs.get(r.id)?.state.status !== 'running') this.jobs.delete(r.id)

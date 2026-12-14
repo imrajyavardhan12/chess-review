@@ -654,4 +654,51 @@ describe('upgrading from earlier storage versions', () => {
       warn.mockRestore()
     }
   })
+
+  it('re-keys pending requests even when the opening book fails to load, while leaving stored reviews untouched', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const reqPgn = '1. e4 e5 2. Nf3 Nc6 *'
+    const oldReqId = await reviewKey(reqPgn, settingsFor('quick', 'stockfish-19-lite-single'), 5)
+    const newReqId = await reviewKey(reqPgn, settingsFor('quick', 'stockfish-19-lite-single'))
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const dbName = `req-book-fail-${Math.random()}`
+      const seed = await indexedDbStore(dbName)
+      await seed.putReview({
+        id: sample.id,
+        pgn: sample.pgn,
+        review: sample.review,
+        summary: summarize(sample.review),
+        createdAt: 1,
+      })
+      await seed.putReview(stored('pre-v4', review([50], { schemaVersion: MIN_REBUILD_VERSION - 1 })))
+      await seed.putRequest({
+        id: oldReqId,
+        pgn: reqPgn,
+        preset: 'quick',
+        engine: 'stockfish-19-lite-single',
+        createdAt: 2,
+      })
+
+      const store = await openStore(
+        async () => {
+          throw new TypeError('Failed to fetch')
+        },
+        { dbName, defaultEngineId: 'stockfish-19-lite-single' },
+      )
+
+      // Pending request must already be re-keyed to v6 so resumePending saves under the v6 id.
+      expect(await store.getRequest(oldReqId)).toBeUndefined()
+      expect((await store.getRequest(newReqId))?.pgn).toBe(reqPgn)
+      expect(await store.resolveId(oldReqId)).toBe(newReqId)
+      // Stored reviews (both v5 and pre-v4) must remain completely untouched when the book failed.
+      expect((await store.getReview(sample.id))?.review.schemaVersion).toBe(5)
+      expect((await store.getReview('pre-v4'))?.review.schemaVersion).toBe(MIN_REBUILD_VERSION - 1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
