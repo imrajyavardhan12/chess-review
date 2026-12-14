@@ -534,4 +534,64 @@ describe('ReviewService', () => {
     expect(await store.getRequest(id)).toBeUndefined()
     expect(service.active()).toEqual([])
   })
+
+  it('notifies subscribers of a running job when deleteReview or clearAll removes it', async () => {
+    for (const action of ['deleteReview', 'clearAll'] as const) {
+      let release!: () => void
+      const gate = new Promise<void>((r) => (release = r))
+      const { service } = setup({ gate })
+      const id = await service.start(PGN, 'quick')
+      const settled = finish(service, id)
+      await new Promise((r) => setTimeout(r, 10))
+      if (action === 'deleteReview') await service.deleteReview(id)
+      else await service.clearAll()
+      release()
+      const outcome = await Promise.race([
+        settled,
+        new Promise<'hung'>((r) => setTimeout(() => r('hung'), 50)),
+      ])
+      expect(outcome).toEqual({ status: 'missing' })
+    }
+  })
+
+  it('does not save or launch a pending start after clearAll or deleteReview on a delayed store', async () => {
+    const delay = () => new Promise<void>((r) => setTimeout(r, 15))
+    for (const action of ['clearAll', 'deleteReview'] as const) {
+      const { store, make } = setup()
+      const id = await make().idFor(PGN, 'quick')
+      const slow: ReviewStore = {
+        ...store,
+        getReview: async (k) => {
+          await delay()
+          return store.getReview(k)
+        },
+        putRequest: async (r) => {
+          await delay()
+          return store.putRequest(r)
+        },
+        deleteReview: async (k) => {
+          await delay()
+          return store.deleteReview(k)
+        },
+        deleteRequest: async (k) => {
+          await delay()
+          return store.deleteRequest(k)
+        },
+        clearAll: async () => {
+          await delay()
+          return store.clearAll()
+        },
+      }
+      const service = make(slow)
+      const starting = service.start(PGN, 'quick')
+      await new Promise((r) => setTimeout(r, 5))
+      if (action === 'clearAll') await service.clearAll()
+      else await service.deleteReview(id)
+      await starting
+      await new Promise((r) => setTimeout(r, 60))
+      expect(await store.getReview(id)).toBeUndefined()
+      expect(await store.getRequest(id)).toBeUndefined()
+      expect(service.active()).toEqual([])
+    }
+  })
 })

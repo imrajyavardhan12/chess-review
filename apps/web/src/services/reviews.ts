@@ -56,6 +56,9 @@ export class ReviewService {
   private jobs = new Map<string, Job>()
   private starting = new Map<string, Promise<string>>()
   private opening = new Map<string, Promise<JobState>>()
+  private mutationSeq = 0
+  private clearedAt = 0
+  private deletedAt = new Map<string, number>()
   private queue: Promise<unknown> = Promise.resolve()
   private watchers = new Set<() => void>()
   /** How many reviews have finished in this session; lets lists know when to refresh. */
@@ -70,21 +73,35 @@ export class ReviewService {
     return reviewKey(pgn, settingsFor(preset, engineId))
   }
 
+  private wasInvalidated(id: string, since: number): boolean {
+    return this.clearedAt > since || (this.deletedAt.get(id) ?? 0) > since
+  }
+
   /** Starts a review (or finds the finished one) and returns its id. */
   async start(pgn: string, preset: PresetName, engineId = this.deps.engineId): Promise<string> {
+    const startedAt = ++this.mutationSeq
     const id = await this.idFor(pgn, preset, engineId)
+    if (this.wasInvalidated(id, startedAt)) return id
     if (this.jobs.get(id)?.state.status === 'running') return id
     const pending = this.starting.get(id)
     if (pending) return pending
-    const task = this.startFresh(id, pgn, preset, engineId).finally(() => this.starting.delete(id))
+    const task = this.startFresh(id, pgn, preset, engineId, startedAt).finally(() => {
+      if (this.starting.get(id) === task) this.starting.delete(id)
+    })
     this.starting.set(id, task)
     return task
   }
 
-  private async startFresh(id: string, pgn: string, preset: PresetName, engineId: string): Promise<string> {
-    if (this.jobs.get(id)?.state.status === 'running') return id
+  private async startFresh(
+    id: string,
+    pgn: string,
+    preset: PresetName,
+    engineId: string,
+    startedAt: number,
+  ): Promise<string> {
+    if (this.wasInvalidated(id, startedAt) || this.jobs.get(id)?.state.status === 'running') return id
     if (await this.deps.store.getReview(id)) return id
-    if (this.jobs.get(id)?.state.status === 'running') return id
+    if (this.wasInvalidated(id, startedAt) || this.jobs.get(id)?.state.status === 'running') return id
     parseGame(pgn) // reject bad input before queueing anything
     await this.deps.store.putRequest({
       id,
@@ -93,6 +110,10 @@ export class ReviewService {
       engine: engineId,
       createdAt: (this.deps.now ?? Date.now)(),
     })
+    if (this.wasInvalidated(id, startedAt)) {
+      await this.deps.store.deleteRequest(id)
+      return id
+    }
     if (this.jobs.get(id)?.state.status === 'running') return id
     this.launch(id, pgn, preset, engineId)
     return id
@@ -170,10 +191,23 @@ export class ReviewService {
     return this.deps.store.allReviews()
   }
 
+  private forgetJob(id: string): void {
+    const job = this.jobs.get(id)
+    if (!job) return
+    if (job.state.status === 'running') job.controller.abort()
+    if (job.state.status !== 'missing') {
+      job.state = { status: 'missing' }
+      for (const l of [...job.listeners]) l(job.state)
+      job.listeners.clear()
+    }
+    this.jobs.delete(id)
+  }
+
   /** Removes one stored review (and cancels it if running). */
   async deleteReview(id: string): Promise<void> {
-    this.cancel(id)
-    this.jobs.delete(id)
+    this.deletedAt.set(id, ++this.mutationSeq)
+    this.starting.delete(id)
+    this.forgetJob(id)
     await this.deps.store.deleteRequest(id)
     await this.deps.store.deleteReview(id)
     this.revision++
@@ -192,8 +226,10 @@ export class ReviewService {
 
   /** Cancels active jobs and removes all locally stored reviews, puzzles, requests and cached evaluations. */
   async clearAll(): Promise<void> {
-    this.cancelAll()
-    this.jobs.clear()
+    this.clearedAt = ++this.mutationSeq
+    this.deletedAt.clear()
+    this.starting.clear()
+    for (const id of [...this.jobs.keys()]) this.forgetJob(id)
     await this.deps.store.clearAll()
     this.revision++
     for (const w of [...this.watchers]) w()
@@ -387,7 +423,7 @@ export class ReviewService {
         }),
       )
       // An engine may finish a search that was already running when the user cancelled.
-      if (job.controller.signal.aborted) throw new AnalysisAborted()
+      if (job.controller.signal.aborted || this.jobs.get(id) !== job) throw new AnalysisAborted()
       const review = buildReview(game, records, book, settings)
       await this.deps.store.putReview({
         id,
@@ -396,21 +432,29 @@ export class ReviewService {
         summary: summarize(review),
         createdAt: (this.deps.now ?? Date.now)(),
       })
+      if (job.controller.signal.aborted || this.jobs.get(id) !== job) {
+        await this.deps.store.deleteReview(id)
+        throw new AnalysisAborted()
+      }
       await this.deps.store.deleteRequest(id)
       this.set(id, { status: 'done', review })
     }
     this.queue = this.queue.then(run).catch(async (e: unknown) => {
       if (e instanceof AnalysisAborted) {
-        await this.deps.store.deleteRequest(id)
-        this.set(id, { status: 'missing' }) // tell listeners before forgetting the job
-        this.jobs.delete(id)
-        for (const w of [...this.watchers]) w()
+        if (this.jobs.get(id) === job) {
+          await this.deps.store.deleteRequest(id)
+          this.set(id, { status: 'missing' }) // tell listeners before forgetting the job
+          this.jobs.delete(id)
+          for (const w of [...this.watchers]) w()
+        }
         return
       }
       console.error('review failed', e)
       // A game that can never be analysed must not be retried on every reload.
-      if (e instanceof InvalidPgnError) await this.deps.store.deleteRequest(id)
-      this.set(id, { status: 'error', message: friendly(e) })
+      if (this.jobs.get(id) === job) {
+        if (e instanceof InvalidPgnError) await this.deps.store.deleteRequest(id)
+        this.set(id, { status: 'error', message: friendly(e) })
+      }
     })
   }
 }
