@@ -157,7 +157,9 @@ export interface Today {
  * follows `done`. `dayStart` is the start of the player's local day (ms), passed in so this needs no clock or zone.
  */
 export function today(records: readonly PuzzleRecord[], now: number, dayStart: number, goal: number): Today {
-  const done = records.filter((r) => r.puzzle !== null && (r.progress.lastAt ?? 0) >= dayStart).length
+  const doneToday = (r: PuzzleRecord) => (r.progress.lastAt ?? 0) >= dayStart
+  const done = records.filter((r) => r.puzzle !== null && doneToday(r)).length
   const q = queue(records, now)
-  return { done, target: Math.max(done, Math.min(goal, done + q.due.length + q.fresh.length)) }
+  const remaining = q.due.filter((r) => !doneToday(r)).length + q.fresh.length
+  return { done, target: Math.max(done, Math.min(goal, done + remaining)) }
 }

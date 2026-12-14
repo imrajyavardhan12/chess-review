@@ -454,4 +454,84 @@ describe('ReviewService', () => {
     expect(notifications).toBe(1)
     expect(second.service.revision).toBe(1)
   })
+
+  it('coalesces overlapping start calls on an async store so cancel stops everything', async () => {
+    const delay = () => new Promise<void>((r) => setTimeout(r, 15))
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { store, make } = setup({ gate })
+    const slow: ReviewStore = {
+      ...store,
+      getReview: async (id) => {
+        await delay()
+        return store.getReview(id)
+      },
+      putRequest: async (r) => {
+        await delay()
+        return store.putRequest(r)
+      },
+      getRequest: async (id) => {
+        await delay()
+        return store.getRequest(id)
+      },
+    }
+    const service = make(slow)
+
+    const [id1, id2] = await Promise.all([service.start(PGN, 'quick'), service.start(PGN, 'quick')])
+    expect(id1).toBe(id2)
+    const done = finish(service, id1)
+    service.cancel(id1)
+    release()
+    expect(await done).toEqual({ status: 'missing' })
+    // Give any orphaned duplicate job time to finish and write to storage if one was launched.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(await store.getReview(id1)).toBeUndefined()
+    expect(await store.getRequest(id1)).toBeUndefined()
+    expect(service.active()).toEqual([])
+  })
+
+  it('shares one job when resumePending or open races start on an async store', async () => {
+    const delay = () => new Promise<void>((r) => setTimeout(r, 15))
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { store, make } = setup({ gate })
+    const id = await make().idFor(PGN, 'quick')
+    await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 1 })
+    const slow: ReviewStore = {
+      ...store,
+      getReview: async (k) => {
+        await delay()
+        return store.getReview(k)
+      },
+      getRequest: async (k) => {
+        await delay()
+        return store.getRequest(k)
+      },
+      allRequests: async () => {
+        await delay()
+        return store.allRequests()
+      },
+      putRequest: async (r) => {
+        await delay()
+        return store.putRequest(r)
+      },
+    }
+    const service = make(slow)
+
+    const [startedId, opened] = await Promise.all([
+      service.start(PGN, 'quick'),
+      service.open(id),
+      service.resumePending(),
+    ])
+    expect(startedId).toBe(id)
+    expect(opened.status).toBe('running')
+    const done = finish(service, id)
+    service.cancel(id)
+    release()
+    expect(await done).toEqual({ status: 'missing' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(await store.getReview(id)).toBeUndefined()
+    expect(await store.getRequest(id)).toBeUndefined()
+    expect(service.active()).toEqual([])
+  })
 })

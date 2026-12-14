@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 const OPERA = `[White "Morphy"]
@@ -298,4 +300,116 @@ test('recovers cleanly with a reload prompt when a lazy route chunk fails to loa
   // Navigating back to games clears the route error boundary.
   await page.getByRole('link', { name: 'Back to your games' }).click()
   await expect(page.getByLabel('chess.com username')).toBeVisible()
+})
+
+test('win-chance graph SVG fills its container height at desktop and narrow widths', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(LEGAL)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.locator('.review')).toBeVisible()
+
+  for (const width of [1280, 640]) {
+    await page.setViewportSize({ width, height: 860 })
+    const box = (await page.locator('.trace').boundingBox())!
+    const svg = (await page.locator('.trace svg').boundingBox())!
+    expect(Math.abs(svg.height - box.height)).toBeLessThanOrEqual(1)
+  }
+})
+
+test('win-chance graphs label White ahead at the top and Black ahead at the bottom', async ({ page }) => {
+  await page.goto('/')
+  const sampleTop = page.locator('.sample-axis.top')
+  const sampleBottom = page.locator('.sample-axis.bottom')
+  await expect(sampleTop).toHaveText('White ahead')
+  await expect(sampleBottom).toHaveText('Black ahead')
+  expect((await sampleTop.boundingBox())!.y).toBeLessThan((await sampleBottom.boundingBox())!.y)
+
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(LEGAL)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.locator('.review')).toBeVisible()
+
+  const traceTop = page.locator('.trace-axis.top')
+  const traceBottom = page.locator('.trace-axis.bottom')
+  await expect(traceTop).toHaveText('White ahead')
+  await expect(traceBottom).toHaveText('Black ahead')
+  expect((await traceTop.boundingBox())!.y).toBeLessThan((await traceBottom.boundingBox())!.y)
+})
+
+test('review keyboard shortcuts ignore open dialogs and accept uppercase letters', async ({ page }) => {
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(LEGAL)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.locator('.review')).toBeVisible()
+  await expect(page.locator('.comment h2')).toHaveText('Start of the game')
+
+  // Shortcuts must not act behind the Settings popover.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await page.keyboard.press('End')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.comment h2')).toHaveText('Start of the game')
+
+  // Shortcuts must not act behind a native modal dialog either.
+  await page.getByRole('button', { name: 'Manage data' }).click()
+  await expect(page.getByRole('dialog', { name: 'Your data on this device' })).toBeVisible()
+  await page.keyboard.press('End')
+  await expect(page.locator('.comment h2')).toHaveText('Start of the game')
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('dialog', { name: 'Your data on this device' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // Uppercase F flips the board (as with Caps Lock).
+  await expect(page.locator('.ptag').first()).toContainText('Saint Brie')
+  await page.keyboard.press('F')
+  await expect(page.locator('.ptag').first()).toContainText('Legal')
+  await page.keyboard.press('F')
+  await expect(page.locator('.ptag').first()).toContainText('Saint Brie')
+
+  // Uppercase B toggles the best move on a mistake.
+  await page.getByRole('button', { name: /^Bxd1/ }).click()
+  await page.keyboard.press('B')
+  await expect(page.getByRole('button', { name: 'Back to the game' })).toBeVisible()
+})
+
+test('keeps at least three full move rows inside the desktop viewport alongside a long explanation', async ({
+  page,
+}) => {
+  const fixturePath = fileURLToPath(
+    new URL('../../../packages/core/test/fixtures/chesscom-blitz-mate.json', import.meta.url),
+  )
+  const pgn = (JSON.parse(readFileSync(fixturePath, 'utf8')) as { pgn: string }).pgn
+  await page.addInitScript(() =>
+    localStorage.setItem('chessreview.prefs', JSON.stringify({ preset: 'quick' })),
+  )
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(pgn)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.locator('.review')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Next mistake' }).click()
+  await expect(page.locator('.comment .bestline')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Step through it' })).toBeVisible()
+
+  for (const vp of [
+    { width: 1280, height: 860 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(vp)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const visibleRows = await page.evaluate((vh) => {
+      const list = document.querySelector('.moves')!
+      const lb = list.getBoundingClientRect()
+      const bottom = Math.min(lb.bottom, vh)
+      return [...list.querySelectorAll('.mrow')].filter((row) => {
+        const r = row.getBoundingClientRect()
+        return r.height > 0 && r.top >= lb.top - 1 && r.bottom <= bottom + 1
+      }).length
+    }, vp.height)
+    expect(visibleRows).toBeGreaterThanOrEqual(3)
+  }
 })

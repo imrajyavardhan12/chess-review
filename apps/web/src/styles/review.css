@@ -404,8 +404,15 @@ kbd {
 }
 .comment > .link,
 .comment > .secondary,
-.comment > .coach {
+.comment > .coach,
+.comment-actions {
   margin-top: var(--s-3);
+}
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
 }
 .comment > .link {
   display: block;
@@ -594,6 +601,8 @@ kbd {
 }
 .trace svg {
   display: block;
+  width: 100%;
+  height: 100%;
 }
 .trace-white {
   fill: var(--trace-fill);
@@ -650,6 +659,72 @@ kbd {
   white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+/* On desktop, tighten the panel's vertical rhythm so at least three move rows stay in view alongside a long explanation. */
+@media (min-width: 921px) {
+  .review .title {
+    margin: var(--s-3) 0 var(--s-4);
+  }
+  .review .title h1 {
+    font-size: clamp(1.875rem, 1.3rem + 1.4vw, 2.5rem);
+  }
+  .review .title p {
+    margin-top: var(--s-2);
+  }
+  .stage {
+    grid-template-columns: minmax(0, max(380px, calc(100vh - 340px))) minmax(380px, 1fr);
+  }
+  .boardcol {
+    max-width: max(380px, calc(100vh - 340px));
+  }
+  .psum {
+    padding: var(--s-3) var(--s-4) var(--s-3) 0;
+  }
+  .psum + .psum {
+    padding-left: var(--s-4);
+  }
+  .acc-num {
+    font-size: 2.25rem;
+    line-height: 1.05;
+  }
+  .mix {
+    margin: var(--s-2) 0 6px;
+  }
+  .tabs {
+    padding-top: 0;
+  }
+  .tab {
+    padding: 10px 0 8px;
+  }
+  .comment {
+    padding: var(--s-3) 0;
+  }
+  .comment h2 {
+    font-size: 1.625rem;
+  }
+  .why {
+    margin-top: var(--s-2);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+  .winrow {
+    margin-top: var(--s-3);
+  }
+  .swing {
+    height: 8px;
+    margin: 6px 0 var(--s-2);
+  }
+  .bestline {
+    margin-top: var(--s-3);
+  }
+  .comment > .nums {
+    margin-top: var(--s-2);
+    font-size: var(--fs-xs);
+  }
+  .mcell {
+    padding: 7px 10px;
+  }
 }
 
 @media (max-width: 920px) {

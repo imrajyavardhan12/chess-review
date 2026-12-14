@@ -33,8 +33,8 @@ export function SampleTrace() {
           <line x1="0" x2={W} y1={y(50)} y2={y(50)} className="sample-mid" />
           <path d={line} className="sample-line" />
         </svg>
-        <span className="sample-axis top">Black ahead</span>
-        <span className="sample-axis bottom">White ahead</span>
+        <span className="sample-axis top">White ahead</span>
+        <span className="sample-axis bottom">Black ahead</span>
         {marks.map((m, i) => {
           const at = m.ply / last
           const crowded = i > 0 && m.ply - marks[i - 1]!.ply < 8

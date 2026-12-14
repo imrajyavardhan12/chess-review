@@ -178,4 +178,12 @@ describe('today', () => {
     })
     expect(today([wrong, record('n')], NOW, START, 10)).toEqual({ done: 1, target: 2 })
   })
+
+  it('counts a puzzle answered wrongly today only once even after it becomes due again', () => {
+    const wrongDue = record('w', {
+      progress: { box: 0, due: NOW - 1, attempts: 1, solved: 0, lastAt: NOW - RETRY_MS - 1 },
+    })
+    expect(today([wrongDue], NOW, START, 10)).toEqual({ done: 1, target: 1 })
+    expect(today([wrongDue, record('n')], NOW, START, 10)).toEqual({ done: 1, target: 2 })
+  })
 })
