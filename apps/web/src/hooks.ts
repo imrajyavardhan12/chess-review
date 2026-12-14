@@ -86,7 +86,7 @@ export function useLiveEval(fen: string | null): {
   )
   return {
     live: fen === null || r.loading || r.error !== undefined ? undefined : r.value,
-    last: r.value,
+    last: fen === null || r.error !== undefined ? undefined : r.value,
     thinking: r.loading,
     error: r.error,
   }
