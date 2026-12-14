@@ -13,7 +13,11 @@ const CACHE = `chessreview-shell-${VERSION}`
 const SHELL = new URL('./', self.location.href).href
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)))
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => cache.addAll(FILES.map((url) => new Request(url, { cache: 'reload' })))),
+  )
 })
 
 self.addEventListener('activate', (event) => {

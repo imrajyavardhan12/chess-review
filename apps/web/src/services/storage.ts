@@ -234,6 +234,7 @@ export async function indexedDbStore(
   name = 'chessreview',
   maxEvals = MAX_CACHED_EVALS,
 ): Promise<ReviewStore> {
+  const pending: Promise<void>[] = []
   const db = await openDB<Schema>(name, 3, {
     upgrade(d, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
@@ -247,14 +248,23 @@ export async function indexedDbStore(
         evalStore.createIndex('by-at', 'at')
         // Backfill lightweight metadata from any reviews already stored under schema v1/v2.
         const revStore = tx.objectStore('reviews')
-        void (async () => {
-          for (let c = await revStore.openCursor(); c; c = await c.continue()) {
-            void metaStore.put(metaOf(c.value))
-          }
-        })()
+        pending.push(
+          (async () => {
+            for (let c = await revStore.openCursor(); c; c = await c.continue()) {
+              try {
+                const row = c.value as Partial<StoredReview> | undefined
+                if (!row || typeof row.id !== 'string' || !row.review || !row.summary) continue
+                await metaStore.put(metaOf(row as StoredReview))
+              } catch {
+                /* skip malformed legacy record so the rest still backfill */
+              }
+            }
+          })(),
+        )
       }
     },
   })
+  await Promise.all(pending)
   return {
     getReview: (id) => db.get('reviews', id),
     putReview: async (r) => {
