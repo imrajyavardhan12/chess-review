@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDB } from 'idb'
 import {
   ANALYSIS_VERSION,
@@ -9,12 +10,16 @@ import {
   freshProgress,
   parseGame,
   reviewKey,
+  settingsFor,
+  type BookData,
   type PuzzleRecord,
   type Review,
 } from '@chessreview/core'
 import {
   indexedDbStore,
   memoryStore,
+  metaOf,
+  openStore,
   summarize,
   type ReviewStore,
   type StoredReview,
@@ -291,5 +296,169 @@ describe('upgrading from earlier storage versions', () => {
     old.close()
     const store = await indexedDbStore(name)
     expect((await store.allMeta()).map((m) => m.id).sort()).toEqual(['r1', 'r3'])
+  })
+
+  it('keeps real IndexedDB reviews intact when opening-book load fails during openStore, and upgrades on next start', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const bookData = JSON.parse(
+      readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+    ) as BookData
+    const book = createBook(bookData)
+
+    const name = `openstore-book-fail-${Math.random()}`
+    const old = await openDB(name, 3, {
+      upgrade(d) {
+        d.createObjectStore('reviews', { keyPath: 'id' })
+        d.createObjectStore('meta', { keyPath: 'id' })
+        d.createObjectStore('requests', { keyPath: 'id' })
+        d.createObjectStore('puzzles', { keyPath: 'id' })
+        d.createObjectStore('evals', { keyPath: 'key' }).createIndex('by-at', 'at')
+      },
+    })
+    const v5Stored: StoredReview = {
+      id: sample.id,
+      pgn: sample.pgn,
+      review: sample.review,
+      summary: summarize(sample.review),
+      createdAt: 100,
+    }
+    await old.put('reviews', v5Stored)
+    await old.put('meta', metaOf(v5Stored))
+    await old.put('requests', {
+      id: 'req-v5',
+      pgn: '1. e4 e5 *',
+      preset: 'quick',
+      engine: 'stockfish-19-lite-single',
+      createdAt: 101,
+    })
+    await old.put('puzzles', { ...puzzle('p1', 2), gameId: sample.id })
+    old.close()
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const store1 = await openStore(
+        async () => {
+          throw new TypeError('Failed to fetch')
+        },
+        { dbName: name, defaultEngineId: 'stockfish-19-lite-single' },
+      )
+      // Must NOT fall back to an empty memoryStore, and must NOT delete anything.
+      expect((await store1.getReview(sample.id))?.review.schemaVersion).toBe(5)
+      expect((await store1.allMeta()).map((m) => m.id)).toEqual([sample.id])
+      expect(await store1.allRequests()).toHaveLength(1)
+      expect(await store1.allPuzzles()).toHaveLength(1)
+
+      // On the next start when the book loads, the real v5 review upgrades cleanly in place.
+      const store2 = await openStore(async () => book, {
+        dbName: name,
+        defaultEngineId: 'stockfish-19-lite-single',
+      })
+      const v6Id = await reviewKey(sample.pgn, sample.review.settings)
+      const upgraded = await store2.getReview(v6Id)
+      expect(upgraded?.review.schemaVersion).toBe(ANALYSIS_VERSION)
+      expect(upgraded?.review.moves[4]!.label).toBe('Blunder')
+      expect(upgraded?.review.moves[15]!.label).toBe('Mistake')
+      expect(upgraded?.review.moves[16]!.label).toBe('Mistake')
+      expect(await store2.getReview(sample.id)).toBeUndefined()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('re-keys unfinished requests during upgrade and records aliases for rebuilt reviews', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const bookData = JSON.parse(
+      readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+    ) as BookData
+    const book = createBook(bookData)
+
+    const pendingPgn = '[White "Ann"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0'
+    const v5ReqId = await reviewKey(pendingPgn, settingsFor('quick', 'stockfish-19-lite-single'), 5)
+    const v6ReqId = await reviewKey(pendingPgn, settingsFor('quick', 'stockfish-19-lite-single'))
+    const legacyPgn = '1. d4 d5 *'
+    const v5LegacyReqId = await reviewKey(legacyPgn, settingsFor('standard', 'stockfish-19-lite-single'), 5)
+    const v6LegacyReqId = await reviewKey(legacyPgn, settingsFor('standard', 'stockfish-19-lite-single'))
+
+    const name = `upgrade-v3-to-v4-${Math.random()}`
+    const old = await openDB(name, 3, {
+      upgrade(d) {
+        d.createObjectStore('reviews', { keyPath: 'id' })
+        d.createObjectStore('meta', { keyPath: 'id' })
+        d.createObjectStore('requests', { keyPath: 'id' })
+        d.createObjectStore('puzzles', { keyPath: 'id' })
+        d.createObjectStore('evals', { keyPath: 'key' }).createIndex('by-at', 'at')
+      },
+    })
+    const v5Stored: StoredReview = {
+      id: sample.id,
+      pgn: sample.pgn,
+      review: sample.review,
+      summary: summarize(sample.review),
+      createdAt: 42,
+    }
+    await old.put('reviews', v5Stored)
+    await old.put('meta', metaOf(v5Stored))
+    await old.put('requests', {
+      id: v5ReqId,
+      pgn: pendingPgn,
+      preset: 'quick',
+      engine: 'stockfish-19-lite-single',
+      createdAt: 10,
+    })
+    await old.put('requests', {
+      id: v5LegacyReqId,
+      pgn: legacyPgn,
+      preset: 'standard',
+      createdAt: 11,
+    })
+    await old.put('puzzles', {
+      ...puzzle('p-miss', 3),
+      gameId: sample.id,
+      puzzle: {
+        moveIndex: 4,
+        fen: sample.review.fens[4]!,
+        color: 'w',
+        solution: sample.review.moves[4]!.bestUci,
+        solutionSan: sample.review.moves[4]!.bestSan,
+        line: [sample.review.moves[4]!.bestUci],
+        playedUci: sample.review.moves[4]!.uci,
+        playedSan: sample.review.moves[4]!.san,
+        label: 'Miss',
+        loss: sample.review.moves[4]!.loss,
+        winBefore: sample.review.moves[4]!.winBefore,
+        phase: 'opening',
+        bestWin: 86,
+        gap: 30,
+      },
+    })
+    old.close()
+
+    const store = await openStore(async () => book, {
+      dbName: name,
+      defaultEngineId: 'stockfish-19-lite-single',
+    })
+    const v6Id = await reviewKey(sample.pgn, sample.review.settings)
+
+    // Unfinished requests are re-keyed to their v6 ids.
+    expect(await store.getRequest(v5ReqId)).toBeUndefined()
+    expect((await store.getRequest(v6ReqId))?.pgn).toBe(pendingPgn)
+    expect(await store.getRequest(v5LegacyReqId)).toBeUndefined()
+    expect((await store.getRequest(v6LegacyReqId))?.pgn).toBe(legacyPgn)
+
+    // Old review id resolves via alias to the rebuilt v6 id; Train puzzle gets remapped and refreshed.
+    expect(await store.resolveId(sample.id)).toBe(v6Id)
+    const puz = (await store.allPuzzles())[0]!
+    expect(puz.gameId).toBe(v6Id)
+    expect(puz.puzzle?.label).toBe('Blunder')
+    expect(puz.progress.attempts).toBe(3)
+
+    // Deleting the review also drops the alias so old links report missing.
+    await store.deleteReview(v6Id)
+    expect(await store.resolveId(sample.id)).toBe(sample.id)
+    expect(await store.getReview(v6Id)).toBeUndefined()
   })
 })
