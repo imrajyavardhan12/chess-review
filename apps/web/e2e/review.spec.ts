@@ -558,8 +558,18 @@ test('upgrades a real v5 review in place with zero engine work, keeps old links 
     0,
   )
 
-  // Delete the review from the Report tab; revisiting the old v5 bookmark must report it missing.
+  // Downloading the review file from an old v5 bookmark must export the stored v6 id so it can be re-imported.
   await page.getByRole('tab', { name: 'Report' }).click()
+  const jsonDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Review file' }).click()
+  const downloaded = JSON.parse(readFileSync(await (await jsonDownload).path(), 'utf8')) as {
+    id: string
+    review: { schemaVersion: number }
+  }
+  expect(downloaded.id).not.toBe(sample.id)
+  expect(downloaded.review.schemaVersion).toBe(6)
+
+  // Delete the review from the Report tab; revisiting the old v5 bookmark must report it missing.
   await page.getByRole('button', { name: 'Remove from this device' }).click()
   await page.getByRole('button', { name: 'Confirm remove' }).click()
   await expect(page.locator('.hero')).toBeVisible()
@@ -662,7 +672,7 @@ test('shows a banner while another tab blocks the v4 DB upgrade, finishes when i
       }),
   )
   expect(upgradedVersion).toBe(5)
-  await expect(tab2.locator('.update')).toContainText(/reload/i)
+  await expect(tab2.locator('.update')).toContainText('chessreview was updated in another tab.')
   await expect(tab2.locator('.update button', { hasText: 'Reload' })).toBeVisible()
   await tab3.close()
   await tab2.close()

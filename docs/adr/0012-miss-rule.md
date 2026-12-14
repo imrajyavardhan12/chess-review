@@ -37,25 +37,35 @@ so four upgrade questions had to be settled alongside the rule:
   readable; the upgrade retries on the next start. If `rebuildReview()` throws on an individual v4+ review,
   that review is logged and kept readable with its link and puzzles untouched rather than pruned. Pre-v4
   reviews (which lack engine lines) are still pruned.
-- **Re-key pending requests and refresh Train puzzles.** `pruneStale()` re-keys stored `requests` one by one
-  using their recorded `pgn`, `preset`, and `engine` (falling back to the shipped engine for pre-selectable
-  requests), skipping any unreadable request instead of aborting the upgrade, and dropping any request whose
-  upgraded review already exists. Rebuilt reviews also refresh matching Train puzzles' `gameId`, `puzzle.label`,
-  `tactic`, and `perspective` (loading the tactics explainer lazily only when matching puzzles exist, keeping it
-  out of the entry bundle) while preserving spaced-repetition progress.
+- **Re-key pending requests before loading the opening book, and refresh Train puzzles resiliently.**
+  `pruneStale()` re-keys stored `requests` one by one using their recorded `pgn`, `preset`, and `engine`
+  (falling back to the shipped engine for pre-selectable requests) _before_ fetching the opening book, so even
+  if the book download fails, `resumePending()` still saves completed reviews under v6 ids while existing
+  reviews remain untouched. Unreadable requests are skipped instead of aborting the upgrade, and any request
+  whose upgraded review already exists is dropped. Rebuilt reviews also refresh matching Train puzzles'
+  `gameId`, `puzzle.label`, `tactic`, and `perspective` (loading the tactics explainer lazily only when
+  matching puzzles exist, keeping it out of the entry bundle; if that chunk fails to download, the error is
+  logged and the batch still commits with refreshed `gameId` and `puzzle.label`) while preserving
+  spaced-repetition progress.
 - **Store `oldId -> newId` links in an IndexedDB `aliases` store (schema v3 → v4) and coordinate open tabs.**
-  Written atomically alongside each rebuilt batch (collapsing multi-hop chains `a -> b -> c` to `a -> c`),
-  consulted by `ReviewService` (`open`, `subscribe`, `stored`, `deleteReview`, `cancel`), and deleted whenever
-  the target review is deleted or storage is cleared, so old links to a deleted review report missing. `openDB`
-  wires `blocked` (showing a banner asking the user to close other tabs, clearing automatically once unblocked)
-  and `blocking` (closing this tab's connection immediately and showing a Reload banner so future schema
-  upgrades never hang).
-- **Commit in small atomic batches, yield, and show progress.** `memoryStore` and `indexedDbStore` share one
-  migration driver that rebuilds and commits 10 reviews per atomic transaction (covering `reviews`, `meta`,
-  `aliases`, and `puzzles`, skipping any review whose old row was deleted or upgraded concurrently), yields
-  every 16 ms so main-thread tasks stay short even on slow CPUs, and reports `(done, total)` to the `.update`
-  banner (`role="status"`). Closing a tab part-way preserves all completed batches so the next start rebuilds
-  only what remains.
+  Written atomically alongside each rebuilt batch, restored backup, or imported v5 review file (collapsing
+  multi-hop chains `a -> b -> c` to `a -> c`), consulted by `ReviewService` (`open`, `subscribe`, `stored`,
+  `deleteReview`, `cancel`), and deleted whenever the target review is deleted or storage is cleared, so old
+  links to a deleted review report missing. Downloading a review file from an old link exports the stored
+  review's canonical v6 id so the file re-imports cleanly. `openDB` wires `blocked` (showing a banner asking
+  the user to close other tabs, clearing automatically once unblocked) and `blocking` (closing this tab's
+  connection immediately and showing a `"chessreview was updated in another tab."` Reload banner so future
+  schema upgrades never hang).
+- **Stream with a cursor, commit in small atomic batches, yield, and show progress.** `memoryStore` and
+  `indexedDbStore` share one migration driver that scans stored reviews with a cursor (holding only stale
+  reviews and the ids of current ones in memory), rebuilds and commits 10 reviews per atomic transaction
+  (covering `reviews`, `meta`, `aliases`, and `puzzles`, skipping any review whose old row was deleted or
+  upgraded concurrently), yields every 16 ms so main-thread tasks stay short even on slow CPUs, and reports
+  `(done, total)` to the `.update` banner (`role="status"`). Closing a tab part-way preserves all completed
+  batches so the next start rebuilds only what remains. Backup restore (`importBackup`) skips and counts
+  older-version entries that fail validation or rebuild (keeping current-version entries strict and still
+  failing on opening-book fetch errors) so an unrebuildable kept review never blocks restoring the rest of a
+  backup.
 
 ## Alternatives considered
 
