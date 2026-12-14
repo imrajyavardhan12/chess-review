@@ -178,8 +178,10 @@ export function ReviewView({
 
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (document.querySelector('dialog[open], [role="dialog"]')) return
     const t = e.target as HTMLElement
     if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
     const keys: Record<string, () => void> = exploring
       ? {
           ArrowLeft: () => setExploring(stepTo(exploring, exploring.at - 1)),
@@ -197,7 +199,7 @@ export function ReviewView({
           f: () => setFlipped((v) => !v),
           b: () => setShowBest((v) => !v),
         }
-    const run = keys[e.key]
+    const run = keys[key]
     if (run) {
       e.preventDefault()
       run()
@@ -811,20 +813,23 @@ function Commentary({
               />
             </div>
           )}
-          {tactic && tactic.line.length > 0 && (
-            <button
-              className="link"
-              onClick={() => onExplore(explore(tactic.fen, tactic.line, Math.max(0, tactic.at) + 1))}
-            >
-              Step through it
-            </button>
-          )}
-
           <ThinkTime review={review} ply={ply} />
-          {move.bestUci && move.bestUci !== move.uci && (
-            <button className="secondary" onClick={onToggleBest}>
-              {bestShown ? 'Back to the game' : `Show ${move.bestSan} instead`}
-            </button>
+          {((move.bestUci && move.bestUci !== move.uci) || (tactic && tactic.line.length > 0)) && (
+            <div className="comment-actions">
+              {move.bestUci && move.bestUci !== move.uci && (
+                <button className="secondary sm" onClick={onToggleBest}>
+                  {bestShown ? 'Back to the game' : `Show ${move.bestSan} instead`}
+                </button>
+              )}
+              {tactic && tactic.line.length > 0 && (
+                <button
+                  className="link"
+                  onClick={() => onExplore(explore(tactic.fen, tactic.line, Math.max(0, tactic.at) + 1))}
+                >
+                  Step through it
+                </button>
+              )}
+            </div>
           )}
         </>
       ) : (

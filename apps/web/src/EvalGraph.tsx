@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { moveName, type Review } from '@chessreview/core'
 import { META, evalText, isHighlight, isKeyMoment, isNotable } from './labels'
 
-const H = 120
-
 /** The graph in words: where White's win chance started and ended, and the moves that moved it most. */
 export function graphSummary(review: Review): string {
   const ws = review.winSeries
@@ -33,19 +31,24 @@ export function EvalGraph({
   onSelect: (ply: number) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(800)
+  const [size, setSize] = useState({ w: 800, h: 210 })
   const [hover, setHover] = useState<number | null>(null)
 
   useEffect(() => {
-    const ro = new ResizeObserver(([e]) => e && setW(e.contentRect.width))
+    const ro = new ResizeObserver(([e]) => {
+      if (!e) return
+      const { width, height } = e.contentRect
+      if (width > 0 && height > 0) setSize({ w: width, h: height })
+    })
     ro.observe(box.current!)
     return () => ro.disconnect()
   }, [])
 
+  const { w, h } = size
   const wins = review.winSeries
   const n = wins.length - 1
   const x = (i: number) => (n === 0 ? 0 : (i / n) * w)
-  const y = (win: number) => PAD + (1 - win / 100) * (H - 2 * PAD)
+  const y = (win: number) => PAD + (1 - win / 100) * (h - 2 * PAD)
   const line = wins.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
 
   const plyAt = (clientX: number) => {
@@ -64,8 +67,8 @@ export function EvalGraph({
       onMouseLeave={() => setHover(null)}
       onClick={(e) => onSelect(plyAt(e.clientX))}
     >
-      <svg width={w} height={H} role="img" aria-label={graphSummary(review)}>
-        <path d={`${line}L${w},${H}L0,${H}Z`} className="trace-white" />
+      <svg width={w} height={h} role="img" aria-label={graphSummary(review)}>
+        <path d={`${line}L${w},${h}L0,${h}Z`} className="trace-white" />
         <line x1={0} x2={w} y1={y(50)} y2={y(50)} className="trace-mid" />
         <path d={line} className="trace-line" />
         {review.moves
@@ -80,13 +83,13 @@ export function EvalGraph({
               className="trace-mark"
             />
           ))}
-        <line x1={x(ply)} x2={x(ply)} y1={0} y2={H} className="trace-cursor" />
+        <line x1={x(ply)} x2={x(ply)} y1={0} y2={h} className="trace-cursor" />
         {hover !== null && hover !== ply && (
-          <line x1={x(hover)} x2={x(hover)} y1={0} y2={H} className="trace-hover" />
+          <line x1={x(hover)} x2={x(hover)} y1={0} y2={h} className="trace-hover" />
         )}
       </svg>
-      <span className="trace-axis top">Black ahead</span>
-      <span className="trace-axis bottom">White ahead</span>
+      <span className="trace-axis top">White ahead</span>
+      <span className="trace-axis bottom">Black ahead</span>
       {hover !== null && (
         <div className="trace-tip" style={{ left: tipLeft }}>
           {hm ? (

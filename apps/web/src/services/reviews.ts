@@ -54,6 +54,7 @@ const MAX_CACHED_REVIEWS = 16
  */
 export class ReviewService {
   private jobs = new Map<string, Job>()
+  private starting = new Map<string, Promise<string>>()
   private opening = new Map<string, Promise<JobState>>()
   private queue: Promise<unknown> = Promise.resolve()
   private watchers = new Set<() => void>()
@@ -73,7 +74,17 @@ export class ReviewService {
   async start(pgn: string, preset: PresetName, engineId = this.deps.engineId): Promise<string> {
     const id = await this.idFor(pgn, preset, engineId)
     if (this.jobs.get(id)?.state.status === 'running') return id
+    const pending = this.starting.get(id)
+    if (pending) return pending
+    const task = this.startFresh(id, pgn, preset, engineId).finally(() => this.starting.delete(id))
+    this.starting.set(id, task)
+    return task
+  }
+
+  private async startFresh(id: string, pgn: string, preset: PresetName, engineId: string): Promise<string> {
+    if (this.jobs.get(id)?.state.status === 'running') return id
     if (await this.deps.store.getReview(id)) return id
+    if (this.jobs.get(id)?.state.status === 'running') return id
     parseGame(pgn) // reject bad input before queueing anything
     await this.deps.store.putRequest({
       id,
@@ -82,6 +93,7 @@ export class ReviewService {
       engine: engineId,
       createdAt: (this.deps.now ?? Date.now)(),
     })
+    if (this.jobs.get(id)?.state.status === 'running') return id
     this.launch(id, pgn, preset, engineId)
     return id
   }
@@ -252,6 +264,12 @@ export class ReviewService {
   }
 
   private async openFromStore(id: string): Promise<JobState> {
+    const starting = this.starting.get(id)
+    if (starting) {
+      await starting.catch(() => undefined)
+      const afterStart = this.jobs.get(id)
+      if (afterStart) return afterStart.state
+    }
     const stored = await this.deps.store.getReview(id)
     const afterReview = this.jobs.get(id)
     if (afterReview) return afterReview.state
@@ -344,6 +362,7 @@ export class ReviewService {
   }
 
   private launch(id: string, pgn: string, preset: PresetName, engineId: string): void {
+    if (this.jobs.get(id)?.state.status === 'running') return
     const job = this.track(id, { status: 'running', done: 0, total: 0, etaMs: null })
     const now = this.deps.now ?? Date.now
     let firstStepAt: number | null = null

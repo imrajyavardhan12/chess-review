@@ -6,6 +6,7 @@ import { usePrefs } from './prefs'
 import { AppHeader } from './AppHeader'
 import { SampleTrace } from './SampleTrace'
 import { Segmented } from './Segmented'
+import { timeControl } from './time-control'
 import {
   ChessComError,
   LichessError,
@@ -46,13 +47,6 @@ interface Row {
   game: RemoteGame
   id: string
   summary: Summary | null
-}
-
-function timeControl(tc: string): string {
-  if (tc.includes('/')) return 'Daily'
-  const [base = 0, inc] = tc.split('+').map(Number)
-  const mins = base / 60
-  return `${Number.isInteger(mins) ? mins : mins.toFixed(1)}${inc ? `+${inc}` : ''} min`
 }
 
 function outcome(g: RemoteGame, user: string) {
@@ -489,6 +483,7 @@ export function Home() {
                           ? summary.spark.map((v) => 100 - v)
                           : summary.spark
                         : null
+                    const tc = timeControl(g.timeControl)
                     return (
                       <li key={id}>
                         <button
@@ -510,7 +505,7 @@ export function Home() {
                                 {o.side ? opp : `${g.white} vs ${g.black}`}
                                 {o.side && oppRating ? <em>{oppRating}</em> : null}
                               </span>
-                              <span className="g-meta">{timeControl(g.timeControl)}</span>
+                              {tc && <span className="g-meta">{tc}</span>}
                             </span>
                           </span>
                           <span className="g-acc" title="Your accuracy">
