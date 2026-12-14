@@ -86,7 +86,13 @@ describe('device backup export and import', () => {
       bookLoads++
       return realBook()
     })
-    expect(restored).toEqual({ reviews: [rev], puzzles: [puz], rebuiltReviews: 0, skippedReviews: 0 })
+    expect(restored).toEqual({
+      reviews: [rev],
+      puzzles: [puz],
+      aliases: {},
+      rebuiltReviews: 0,
+      skippedReviews: 0,
+    })
     expect(bookLoads).toBe(0)
   })
 
@@ -140,6 +146,59 @@ describe('device backup export and import', () => {
     expect(restored.puzzles[0]!.gameId).toBe(expectedId)
     expect(restored.puzzles[0]!.puzzle?.label).toBe('Blunder')
     expect(restored.puzzles[0]!.progress).toEqual(puz.progress)
+    expect(restored.aliases).toEqual({ [sample.id]: expectedId })
+  })
+
+  it('skips and counts unrebuildable older reviews in a backup, keeps current-version strict, and fails on book fetch error', async () => {
+    const sample = JSON.parse(readFileSync(new URL('./v5-sample.json', import.meta.url), 'utf8')) as {
+      id: string
+      pgn: string
+      review: BackupReviewEntry['review']
+    }
+    const goodV5: BackupReviewEntry = {
+      id: sample.id,
+      pgn: sample.pgn,
+      review: sample.review,
+      createdAt: 100,
+    }
+    const brokenPgnV5: BackupReviewEntry = {
+      id: 'broken-v5-pgn',
+      pgn: 'not a valid pgn %%%',
+      review: sample.review,
+      createdAt: 101,
+    }
+    const illegalBestUciV5: BackupReviewEntry = {
+      id: sample.id,
+      pgn: sample.pgn,
+      review: {
+        ...sample.review,
+        moves: sample.review.moves.map((m, i) => (i === 0 ? { ...m, bestUci: 'a1h8' } : m)),
+      },
+      createdAt: 102,
+    }
+    const text = exportBackup([goodV5, brokenPgnV5, illegalBestUciV5], [], '2026-12-06T00:00:00.000Z')
+    const restored = await importBackup(text, async () => realBook())
+    const expectedId = await reviewKey(sample.pgn, sample.review.settings)
+    expect(restored.rebuiltReviews).toBe(1)
+    expect(restored.skippedReviews).toBe(2)
+    expect(restored.reviews).toHaveLength(1)
+    expect(restored.reviews[0]!.id).toBe(expectedId)
+
+    // Current-version corrupt review must still fail loudly.
+    const current = await sampleReview()
+    const badCurrent = exportBackup(
+      [{ ...current, pgn: 'not a valid pgn %%%' }],
+      [],
+      '2026-12-06T00:00:00.000Z',
+    )
+    await expect(importBackup(badCurrent, async () => realBook())).rejects.toBeInstanceOf(ReviewFileError)
+
+    // A failed opening-book download must still fail the restore (not skip the v5 entry).
+    await expect(
+      importBackup(exportBackup([goodV5], [], '2026-12-06T00:00:00.000Z'), async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    ).rejects.toThrow(TypeError)
   })
 
   it('skips reviews from older analysis versions when no opening book is supplied', async () => {

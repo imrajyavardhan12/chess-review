@@ -135,6 +135,7 @@ describe('JSON export and import', () => {
     const upgraded = await importJson(sample.reviewJson, async () => realBook())
     expect(upgraded.id).toBe(await reviewKey(sample.pgn, sample.review.settings))
     expect(upgraded.id).not.toBe(sample.id)
+    expect(upgraded.previousId).toBe(sample.id)
     expect(upgraded.review.schemaVersion).toBe(ANALYSIS_VERSION)
     // Plies 5, 16, 17 were Miss in v5 with winAfter < 50; under v6 they become Blunder, Mistake, Mistake.
     expect(upgraded.review.moves[4]!.label).toBe('Blunder')
