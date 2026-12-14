@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 const SW_PATH = fileURLToPath(new URL('../sw/service-worker.js', import.meta.url))
 
 describe('service worker precaching', () => {
-  it('installs precache entries with cache: "reload" so unhashed engine files bypass the HTTP cache', async () => {
+  it('installs precache entries with cache: "no-cache" so unhashed engine files revalidate', async () => {
     const files = ['./', 'engine/stockfish-19-lite-single.js', 'engine/stockfish-19-lite-single.wasm']
     const source = `const VERSION = 'test'\nconst FILES = ${JSON.stringify(files)}\n${readFileSync(SW_PATH, 'utf8')}`
     const listeners = new Map<string, (e: unknown) => void>()
@@ -46,7 +46,7 @@ describe('service worker precaching', () => {
     for (const [i, item] of added.entries()) {
       expect(item).toBeInstanceOf(FakeRequest)
       expect((item as FakeRequest).url).toBe(files[i])
-      expect((item as FakeRequest).cache).toBe('reload')
+      expect((item as FakeRequest).cache).toBe('no-cache')
     }
   })
 })
