@@ -6,15 +6,34 @@ versions are the root `package.json` version. A change to the review rules also 
 
 ## Unreleased
 
-Proposed in open pull requests; each entry moves here when it is merged.
+Merged to `main` since 0.4.0, awaiting the next version tag.
 
 ### Fixed
 
+- Fixed the win-chance graph height and axis labels (`↑ White ahead` at the top, `↓ Black ahead` at the
+  bottom on both the home sample and review graphs), kept at least three move rows and the board controls
+  visible alongside long desktop explanations, fixed games without clocks rendering `NaN min` / `0 min`,
+  stopped Train's daily counter from counting a missed puzzle twice, deduplicated overlapping review starts
+  so Cancel stops everything cleanly, and made review keyboard shortcuts ignore open dialogs and work with
+  Caps Lock on (#32).
+- Fixed engine teardown and review lifecycle races (cancelling, deleting, clearing, or importing while a
+  review is starting, opening, or running; resetting worker crash retries after recovery; rejecting
+  in-flight searches immediately on dispose), cleared stale live-evaluation scores after an engine error,
+  classified classical multi-move controls like `40/7200` as Classical while keeping `1/86400` Daily, sorted
+  undated Insights games by review time, revalidated precached service worker files with `cache: 'no-cache'`,
+  deduplicated accurate-engine blob URL creation, surfaced `ReviewFileError` on malformed v4+ imports without
+  blaming book download errors on the file, and awaited IndexedDB v3 metadata backfill while skipping corrupt
+  legacy records (#33).
+- Shut down Stockfish workers cleanly on `pagehide` so reloading mid-analysis does not log spurious worker
+  teardown errors in Safari/WebKit while keeping pending requests ready to resume.
 - Tightened `zwischenzug` detection (requiring a distinct, already-poised recapturer and excluding mating
   blows) after benchmarking all 12 tactical detectors on 50,000 CC0 Lichess puzzles, lifting `zwischenzug`
   tag agreement from 11.1% to 48.2% and recall from 2.1% to 16.6% ([ADR 0001](docs/adr/0001-tactic-explanations.md)).
 
 ### Changed
+
+- Run the Playwright e2e suite across Chromium, Firefox, and WebKit in CI with `retries: 0`, and set root
+  `engines.node` to `>=22` to match the README, CONTRIBUTING, and CI.
 
 - Tightened the **Miss** rule (`ANALYSIS_VERSION` 5 → 6, [ADR 0012](docs/adr/0012-miss-rule.md)): a Mistake or
   Blunder after an opponent's error now becomes a Miss only if the player is still at least even afterwards

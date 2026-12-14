@@ -5,11 +5,8 @@ a paid API; anything that would is out of scope.
 
 ## Next
 
-- **Firefox and WebKit in CI.** The app uses only APIs both support, but the e2e suite only runs in
-  Chromium today.
 - **Label quality.** Measure the labels against a larger corpus (`pnpm review-games` and the audit
-  script) and tune them through the rule-change procedure, with evidence. One open question: forced
-  recaptures that are the only good move are often labelled Great.
+  script) and tune them through the rule-change procedure, with evidence.
 - **Train, further.** Puzzles shipped ([ADR 0010](adr/0010-train-puzzles.md)). Next: re-check older puzzles
   when the check gets stricter.
 

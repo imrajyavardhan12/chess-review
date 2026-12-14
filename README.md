@@ -6,8 +6,9 @@ Workers on your own CPU, so there is no server, no account, and your games never
 
 Import games from a chess.com or Lichess username, or paste any PGN. "Review all new games" queues every
 unreviewed game in the list; the queue keeps going if you leave the page and picks up again after a
-reload. A review can be downloaded as an annotated PGN (labels as NAGs, `[%eval]` and `[%clk]`
-comments) or as a review file, which opens on another device.
+reload. From the Report tab you can copy a **share link** (the whole review compressed into the URL
+fragment, opening instantly on another device with no server and no engine run), download an annotated
+PGN (labels as NAGs, `[%eval]` and `[%clk]` comments), or download a review file to open elsewhere.
 
 <p>
   <img src="docs/screenshots/home.png" alt="The home page: a headline, a sample win-chance trace with three blunders flagged, and a username box" width="800">
@@ -84,7 +85,8 @@ by opening and time control. It is computed in your browser from your stored rev
 points of win chance is searched again, deeper; it becomes a puzzle only if one move was clearly the best
 and nothing else came close. You find the move by dragging a piece or typing it (`Nxd5`). Puzzles you
 answer come back later, after a day, three days, a week, until you solve them. Everything stays in your
-browser, so progress does not follow you to another device.
+browser by default; use **Settings → Manage data** to export a full **backup** (all stored reviews and
+Train progress) and restore it in another browser or on another device.
 
 Sites that host the full Stockfish network can offer an **accurate engine** as a one-time 99 MB
 download (Settings → Engine), which matches desktop Stockfish exactly; see `docs/DEPLOY.md`.
