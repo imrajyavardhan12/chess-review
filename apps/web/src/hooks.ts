@@ -131,10 +131,11 @@ export async function downloadReview(
   kind: 'pgn' | 'json',
   direct?: { pgn: string; review: Review },
 ): Promise<void> {
-  const source = direct ?? (await (await getReviewService()).stored(id))
+  const stored = direct ? undefined : await (await getReviewService()).stored(id)
+  const source = direct ?? stored
   if (!source) return
   const { pgn, review } = source
-  const text = kind === 'pgn' ? exportPgn(review) : exportJson(id, pgn, review)
+  const text = kind === 'pgn' ? exportPgn(review) : exportJson(stored ? stored.id : id, pgn, review)
   const date = /^\d{4}\.\d{2}\.\d{2}$/.test(review.headers.Date ?? '')
     ? review.headers.Date!.replaceAll('.', '-')
     : ''
