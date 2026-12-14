@@ -132,7 +132,7 @@ export function App() {
       )}
       {storeBanner?.kind === 'outdated' && (
         <p className="update" role="status">
-          This tab was updated in another window.{' '}
+          chessreview was updated in another tab.{' '}
           <button className="ghost" onClick={() => location.reload()}>
             Reload
           </button>
