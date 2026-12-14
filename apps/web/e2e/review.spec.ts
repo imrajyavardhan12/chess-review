@@ -474,3 +474,96 @@ test('live exploration does not show the previous position’s evaluation after 
   await expect(page.locator('.evalbar')).toHaveAttribute('aria-label', 'Evaluation unavailable')
   await expect(page.locator('.evalbar-label')).toHaveCount(0)
 })
+
+test('upgrades a real v5 review in place with zero engine work, keeps old links with ply, and handles deletion', async ({
+  page,
+}) => {
+  const sample = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL('../../../packages/core/test/v5-sample.json', import.meta.url)),
+      'utf8',
+    ),
+  ) as {
+    id: string
+    pgn: string
+    review: {
+      white: string
+      black: string
+      result: string
+      accuracy: { white: number; black: number }
+      winSeries: number[]
+    }
+  }
+
+  // Track whether any engine worker is ever constructed during the upgrade and view.
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker
+    let created = 0
+    window.Worker = new Proxy(NativeWorker, {
+      construct(target, args) {
+        created++
+        return new target(...(args as [string | URL, WorkerOptions?]))
+      },
+    })
+    ;(window as unknown as { workerCount: () => number }).workerCount = () => created
+  })
+
+  // Seed a real v3 IndexedDB database on the same origin before the app boots.
+  await page.route('**/seed', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }),
+  )
+  await page.goto('/seed')
+  await page.evaluate(async (s) => {
+    await new Promise<void>((resolve, reject) => {
+      const del = indexedDB.deleteDatabase('chessreview')
+      del.onsuccess = () => resolve()
+      del.onerror = () => reject(del.error ?? new Error('delete failed'))
+    })
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('chessreview', 3)
+      req.onupgradeneeded = () => {
+        const d = req.result
+        d.createObjectStore('reviews', { keyPath: 'id' })
+        d.createObjectStore('meta', { keyPath: 'id' })
+        d.createObjectStore('requests', { keyPath: 'id' })
+        d.createObjectStore('puzzles', { keyPath: 'id' })
+        d.createObjectStore('evals', { keyPath: 'key' }).createIndex('by-at', 'at')
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error ?? new Error('open failed'))
+    })
+    const summary = { accuracy: s.review.accuracy, spark: s.review.winSeries }
+    const tx = db.transaction(['reviews', 'meta'], 'readwrite')
+    tx.objectStore('reviews').put({ id: s.id, pgn: s.pgn, review: s.review, summary, createdAt: 42 })
+    tx.objectStore('meta').put({
+      id: s.id,
+      white: s.review.white,
+      black: s.review.black,
+      result: s.review.result,
+      createdAt: 42,
+      summary,
+    })
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error ?? new Error('tx failed'))
+    })
+    db.close()
+  }, sample)
+
+  // Open an old v5 bookmark with ?ply=5 (which was Miss in v5 and is Blunder in v6).
+  await page.goto(`/#/review/${sample.id}?ply=5`)
+  await expect(page.locator('.comment h2')).toHaveText('3. exd6')
+  await expect(page.locator('.comment .why b')).toHaveText('Blunder.')
+  expect(await page.evaluate(() => (window as unknown as { workerCount: () => number }).workerCount())).toBe(
+    0,
+  )
+
+  // Delete the review from the Report tab; revisiting the old v5 bookmark must report it missing.
+  await page.getByRole('tab', { name: 'Report' }).click()
+  await page.getByRole('button', { name: 'Remove from this device' }).click()
+  await page.getByRole('button', { name: 'Confirm remove' }).click()
+  await expect(page.locator('.hero')).toBeVisible()
+
+  await page.goto(`/#/review/${sample.id}?ply=5`)
+  await expect(page.getByRole('alert')).toContainText('isn’t on this device')
+})

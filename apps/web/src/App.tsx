@@ -1,8 +1,9 @@
 import type { PuzzlePerspective } from '@chessreview/core'
-import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
+import { Component, Suspense, lazy, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { AppHeader } from './AppHeader'
 import { Home } from './Home'
 import { applyUpdate, useUpdateReady } from './offline'
+import { getUpgradeProgress, onUpgradeProgress } from './services'
 
 // Every secondary route is loaded only when opened so the landing page stays small.
 const ReviewPage = lazy(() => import('./Review').then((m) => ({ default: m.ReviewPage })))
@@ -107,6 +108,7 @@ function trainFocus(hash: string): {
 
 export function App() {
   const [hash, setHash] = useState(location.hash)
+  const upgrading = useSyncExternalStore(onUpgradeProgress, getUpgradeProgress)
   useEffect(() => {
     const on = () => setHash(location.hash)
     addEventListener('hashchange', on)
@@ -118,6 +120,11 @@ export function App() {
   const share = parseShare(hash)
   return (
     <>
+      {upgrading && (
+        <p className="update" role="status">
+          Updating saved reviews ({upgrading.done} of {upgrading.total})…
+        </p>
+      )}
       {updateReady && (
         <p className="update" role="status">
           A new version of chessreview is ready.{' '}

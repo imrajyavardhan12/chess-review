@@ -1,12 +1,18 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  ANALYSIS_VERSION,
   InvalidPgnError,
+  createBook,
   emptyBook,
   freshProgress,
   legalUci,
   parseGame,
+  reviewKey,
+  type BookData,
   type AnalyseRequest,
   type PuzzleRecord,
+  type Review,
 } from '@chessreview/core'
 import { EngineError, type PoolEngine } from '@chessreview/engine'
 import { EngineHost } from '../src/services/engine-host'
@@ -708,5 +714,38 @@ describe('ReviewService', () => {
       expect(await opening).toEqual({ status: 'missing' })
       expect(await service.open(id)).toEqual({ status: 'missing' })
     }
+  })
+
+  it('opens a rebuilt review by its old v5 link id and reports missing after deletion', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const book = createBook(
+      JSON.parse(
+        readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+      ) as BookData,
+    )
+    const { store, make } = setup()
+    await store.putReview({
+      id: sample.id,
+      pgn: sample.pgn,
+      review: sample.review,
+      summary: { accuracy: sample.review.accuracy, spark: sample.review.winSeries },
+      createdAt: 42,
+    })
+    await store.pruneStale(async () => book)
+    const service = make(store)
+
+    const opened = await service.open(sample.id)
+    expect(opened.status).toBe('done')
+    if (opened.status === 'done') {
+      expect(opened.review.schemaVersion).toBe(ANALYSIS_VERSION)
+      expect(opened.review.moves[4]!.label).toBe('Blunder')
+    }
+    const v6Id = await reviewKey(sample.pgn, sample.review.settings)
+    expect((await service.stored(sample.id))?.id).toBe(v6Id)
+
+    await service.deleteReview(v6Id)
+    expect(await service.open(sample.id)).toEqual({ status: 'missing' })
   })
 })

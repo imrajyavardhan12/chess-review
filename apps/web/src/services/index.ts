@@ -14,6 +14,36 @@ let puzzles: Promise<PuzzleService> | undefined
 let live: LiveAnalysis | undefined
 const hosts = new Map<string, EngineHost>()
 
+export interface UpgradeProgress {
+  done: number
+  total: number
+}
+
+let upgradeProgress: UpgradeProgress | null = null
+const upgradeListeners = new Set<() => void>()
+
+function setUpgradeProgress(p: UpgradeProgress | null): void {
+  upgradeProgress = p
+  for (const l of [...upgradeListeners]) l()
+}
+
+/** Subscribes to in-place review-upgrade progress on startup (for `useSyncExternalStore`). */
+export function onUpgradeProgress(listener: () => void): () => void {
+  upgradeListeners.add(listener)
+  return () => upgradeListeners.delete(listener)
+}
+
+export function getUpgradeProgress(): UpgradeProgress | null {
+  return upgradeProgress
+}
+
+function getStore(): Promise<ReviewStore> {
+  return (store ??= openStore(loadBook, {
+    defaultEngineId: ENGINE_ID,
+    onProgress: (done, total) => setUpgradeProgress({ done, total }),
+  }).finally(() => setUpgradeProgress(null)))
+}
+
 /** One pool per engine build, made on first use: reviews and live analysis share it. */
 function hostFor(id: string): EngineHost {
   let host = hosts.get(id)
@@ -29,7 +59,7 @@ async function engineHost(id: string): Promise<EngineHost> {
 
 /** The app-wide review service, created on first use. */
 export function getReviewService(): Promise<ReviewService> {
-  service ??= (store ??= openStore(loadBook)).then((store) => {
+  service ??= getStore().then((store) => {
     const s = new ReviewService({ store, engine: engineHost, loadBook, engineId: ENGINE_ID })
     // Reviews left unfinished last time (a batch, a closed tab) carry on in the background.
     void s.resumePending()
@@ -40,7 +70,7 @@ export function getReviewService(): Promise<ReviewService> {
 
 /** The app-wide puzzle service. It shares the review store and the shipped engine (with deterministic eval caching). */
 export function getPuzzleService(): Promise<PuzzleService> {
-  return (puzzles ??= Promise.all([(store ??= openStore(loadBook)), import('./puzzles')]).then(
+  return (puzzles ??= Promise.all([getStore(), import('./puzzles')]).then(
     ([s, { PuzzleService }]) =>
       new PuzzleService({
         store: s,

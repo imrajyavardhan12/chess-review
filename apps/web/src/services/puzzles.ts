@@ -18,6 +18,8 @@ import {
 } from '@chessreview/core'
 import type { ReviewStore } from './storage'
 
+export { explainReviewMove }
+
 /** How hard each candidate is searched to prove its best move is the only good one. */
 export const PUZZLE_LIMITS: PuzzleLimits = { depth: 18, nodes: 3_000_000 }
 /** Results are saved this often, so closing the tab midway keeps what was done. */

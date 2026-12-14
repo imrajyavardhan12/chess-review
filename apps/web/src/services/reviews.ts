@@ -150,8 +150,11 @@ export class ReviewService {
   }
 
   /** The stored review with its PGN, for exporting. */
-  stored(id: string) {
-    return this.deps.store.getReview(id)
+  async stored(id: string) {
+    const direct = await this.deps.store.getReview(id)
+    if (direct) return direct
+    const target = await this.deps.store.resolveId(id)
+    return target !== id ? this.deps.store.getReview(target) : undefined
   }
 
   /** Keeps a review read from a file, checked by `importJson`, as if it had been made here. */
@@ -249,8 +252,18 @@ export class ReviewService {
     this.starting.delete(id)
     this.opening.delete(id)
     this.forgetJob(id)
-    await this.deps.store.deleteRequest(id)
-    await this.deps.store.deleteReview(id)
+    const target = await this.deps.store.resolveId(id)
+    if (target !== id) {
+      this.deletedAt.set(target, ++this.mutationSeq)
+      this.starting.delete(target)
+      this.opening.delete(target)
+      this.forgetJob(target)
+    }
+    const ids = target !== id ? [id, target] : [id]
+    for (const k of ids) {
+      await this.deps.store.deleteRequest(k)
+      await this.deps.store.deleteReview(k)
+    }
     this.revision++
     for (const w of [...this.watchers]) w()
   }
@@ -293,7 +306,9 @@ export class ReviewService {
   async restoreDeviceBackup(
     text: string,
   ): Promise<{ reviews: number; puzzles: number; rebuiltReviews: number; skippedReviews: number }> {
-    const imported = await importBackup(text, this.deps.loadBook)
+    const imported = await importBackup(text, this.deps.loadBook, () =>
+      import('./puzzles').then((m) => m.explainReviewMove),
+    )
     if (imported.reviews.length > 0) {
       await this.deps.store.putReviews(
         imported.reviews.map((r) => ({
@@ -346,6 +361,12 @@ export class ReviewService {
 
   private async openFromStore(id: string): Promise<JobState> {
     const openedAt = ++this.mutationSeq
+    const target = await this.deps.store.resolveId(id)
+    if (target !== id) {
+      if (this.wasInvalidated(id, openedAt) || this.wasInvalidated(target, openedAt))
+        return { status: 'missing' }
+      return this.open(target)
+    }
     const starting = this.starting.get(id)
     if (starting) {
       await starting.catch(() => undefined)
@@ -377,22 +398,26 @@ export class ReviewService {
   /** Current state, then every change. Returns an unsubscribe function. */
   subscribe(id: string, listener: (s: JobState) => void): () => void {
     let active = true
-    void this.open(id).then((state) => {
+    let resolvedId = id
+    void (async () => {
+      const target = await this.deps.store.resolveId(id)
+      resolvedId = target
+      const state = await this.open(target)
       if (!active) return
-      const job = this.jobs.get(id)
+      const job = this.jobs.get(target)
       if (job) {
         job.listeners.add(listener)
         listener(job.state)
       } else {
         listener(state)
       }
-    })
+    })()
     return () => {
       active = false
-      const job = this.jobs.get(id)
+      const job = this.jobs.get(resolvedId)
       job?.listeners.delete(listener)
       if (job && job.state.status === 'done' && job.listeners.size === 0) {
-        this.touch(id, job)
+        this.touch(resolvedId, job)
         this.evictDone()
       }
     }
@@ -400,8 +425,13 @@ export class ReviewService {
 
   cancel(id: string): void {
     const job = this.jobs.get(id)
-    if (job?.state.status !== 'running') return
-    job.controller.abort()
+    if (job?.state.status === 'running') {
+      job.controller.abort()
+      return
+    }
+    void this.deps.store.resolveId(id).then((target) => {
+      if (target !== id) this.cancel(target)
+    })
   }
 
   private track(id: string, state: JobState): Job {
