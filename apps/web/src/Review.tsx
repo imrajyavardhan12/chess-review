@@ -151,7 +151,7 @@ export function ReviewView({
   const bestShown = !exploring && showBest && !!move && !!move.bestUci && move.bestUci !== move.uci
   const exploreFen = exploring ? fenOf(exploring) : null
   const fen = exploreFen ?? (bestShown ? review.fens[ply - 1]! : review.fens[ply]!)
-  const { live, last, thinking } = useLiveEval(exploreFen)
+  const { live, last, thinking, error: liveError } = useLiveEval(exploreFen)
 
   const tactic = useMemo(() => (ply > 0 ? explainReviewMove(review, ply - 1) : null), [review, ply])
   const overlay = overlayFor(tactic, fen)
@@ -254,9 +254,16 @@ export function ReviewView({
   const rating = (s: Side) => (s === 'white' ? h.WhiteElo : h.BlackElo)
   const evalPly = bestShown ? ply - 1 : ply // the eval of whichever position is on the board
   // While exploring, the live eval; until it arrives, the bar holds the last one it had.
-  const shownEval = exploring ? (live ?? last)?.eval : review.evals[evalPly]
-  const win = shownEval ? winPercent(shownEval.cp) : (review.winSeries[evalPly] ?? 50)
-  const evalLabel = exploring && thinking ? '…' : shownEval ? evalText(shownEval) : '…'
+  const shownEval = exploring ? (live ?? (thinking ? last : undefined))?.eval : review.evals[evalPly]
+  const win = shownEval ? winPercent(shownEval.cp) : exploring ? 50 : (review.winSeries[evalPly] ?? 50)
+  const evalLabel =
+    exploring && liveError !== undefined
+      ? ''
+      : exploring && thinking
+        ? '…'
+        : shownEval
+          ? evalText(shownEval)
+          : '…'
   const opening = [review.eco, review.opening].filter(Boolean).join(' ')
 
   const turn = fen.split(' ')[1]
@@ -511,6 +518,7 @@ export function ReviewView({
                       x={exploring}
                       live={live}
                       thinking={thinking}
+                      error={liveError}
                       onChange={setExploring}
                       onExit={() => setExploring(null)}
                     />
@@ -582,14 +590,20 @@ function EvalBar({ win, evalLabel, orientation }: { win: number; evalLabel: stri
   const leadWhite = win >= 50
   const labelAtBottom = leadWhite === whiteOnBottom
   return (
-    <div className="evalbar" role="img" aria-label={`Evaluation ${evalLabel}`}>
+    <div
+      className="evalbar"
+      role="img"
+      aria-label={evalLabel ? `Evaluation ${evalLabel}` : 'Evaluation unavailable'}
+    >
       <div className="evalbar-white" style={{ height: `${win}%`, [whiteOnBottom ? 'bottom' : 'top']: 0 }} />
-      <span
-        className={`evalbar-label ${leadWhite ? 'on-white' : 'on-black'}`}
-        style={{ [labelAtBottom ? 'bottom' : 'top']: 4 }}
-      >
-        {evalLabel}
-      </span>
+      {evalLabel && (
+        <span
+          className={`evalbar-label ${leadWhite ? 'on-white' : 'on-black'}`}
+          style={{ [labelAtBottom ? 'bottom' : 'top']: 4 }}
+        >
+          {evalLabel}
+        </span>
+      )}
     </div>
   )
 }
@@ -878,12 +892,14 @@ function ExplorePanel({
   x,
   live,
   thinking,
+  error,
   onChange,
   onExit,
 }: {
   x: Exploration
   live: LiveEval | undefined
   thinking: boolean
+  error: unknown
   onChange: (x: Exploration) => void
   onExit: () => void
 }) {
@@ -892,10 +908,16 @@ function ExplorePanel({
     <div className="comment explore" aria-live="polite">
       <h2>Exploring</h2>
       <p className="muted">Try moves on the board. They are not part of the review and are not saved.</p>
-      <p className="nums explore-eval">
-        <b>{thinking || !live ? 'Thinking…' : evalText(live.eval)}</b>
-        {live && !thinking && live.depth > 0 && <span className="muted"> depth {live.depth}</span>}
-      </p>
+      {error !== undefined ? (
+        <p className="error" role="alert">
+          The engine could not evaluate this position.
+        </p>
+      ) : (
+        <p className="nums explore-eval">
+          <b>{thinking || !live ? 'Thinking…' : evalText(live.eval)}</b>
+          {live && !thinking && live.depth > 0 && <span className="muted"> depth {live.depth}</span>}
+        </p>
+      )}
       {live && !thinking && live.line.length > 0 && (
         <div className="bestline">
           <span className="muted">Engine</span>

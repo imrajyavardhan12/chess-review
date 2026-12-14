@@ -456,18 +456,21 @@ test('live exploration does not show the previous position’s evaluation after 
   await page.getByRole('button', { name: 'Review PGN' }).click()
   await expect(page.locator('.review')).toBeVisible()
 
-  // Play 1. d4 and confirm live eval arrives with its depth.
+  // Play 1. d4 and confirm live eval arrives with its depth and updates the eval bar.
   await page.locator('[data-square="d2"]').click()
   await page.locator('[data-square="d4"]').click()
   await expect(page.locator('.explore-eval b')).toHaveText(/^[+−]\d+\.\d$/)
   await expect(page.locator('.explore-eval')).toContainText(/depth \d+/)
+  await expect(page.locator('.evalbar')).toHaveAttribute('aria-label', /^Evaluation [+−]\d+\.\d$/)
 
-  // Now fail every subsequent engine search and play 1... d5: must not show 1. d4's live eval as current.
+  // Now fail every subsequent engine search and play 1... d5: must clear the score and explain the error.
   await page.evaluate(() => (window as unknown as { breakEngine: () => void }).breakEngine())
   await page.locator('[data-square="d7"]').click()
   await page.locator('[data-square="d5"]').click()
   await expect(page.getByRole('list', { name: 'Your moves' })).toContainText('d5')
-  // Wait long enough for the simulated crash retries to reject useAsync.
-  await page.waitForTimeout(300)
-  await expect(page.locator('.explore-eval')).not.toContainText(/depth \d+/)
+  await expect(page.locator('.explore [role="alert"]')).toContainText(/could not evaluate/i)
+  await expect(page.locator('.explore')).not.toContainText('Thinking…')
+  await expect(page.locator('.explore')).not.toContainText(/depth \d+/)
+  await expect(page.locator('.evalbar')).toHaveAttribute('aria-label', 'Evaluation unavailable')
+  await expect(page.locator('.evalbar-label')).toHaveCount(0)
 })
