@@ -53,8 +53,8 @@ go.
   hard to find; the review says what it was, not how hard it was. The clock analysis shows where you were
   short of time.
 - **"Miss" is about the opponent's mistake.** It marks a mistake or blunder made right after the opponent's own
-  error (10 points or more), from a position that was at least even. It is the chance you were given and did
-  not take.
+  error (10 points or more), when you started and finished at least even (50% win chance or more). It is the
+  chance you were given and did not take; if the move leaves you worse than even, it stays a Mistake or Blunder.
 - **Book moves count as perfect.** A move is Book when the position is on a known opening line and the move
   gave up no more than 5 points. It scores 100% accuracy even if the engine's choice was slightly better.
 

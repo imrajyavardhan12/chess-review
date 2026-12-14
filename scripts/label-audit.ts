@@ -152,9 +152,10 @@ console.log(
 // ---------- Miss ----------
 const misses = all.filter(({ m }) => m.label === 'Miss')
 const gaveBackMore = misses.filter(({ r, m }) => m.loss > (r.moves[m.ply - 2]?.loss ?? 0)).length
+const leftWorse = misses.filter(({ m }) => m.winAfter < 50).length
 console.log(`## Misses (${misses.length})\n`)
 console.log(
-  `A Miss is a mistake or blunder right after the opponent's own (10+ points), from an even or better position. In ${pct(gaveBackMore, misses.length)} of them the player gave back more than the opponent had given (the Miss also threw the game away).\n`,
+  `A Miss is a mistake or blunder right after the opponent's own (10+ points), starting and finishing at least even. In ${pct(gaveBackMore, misses.length)} of them the player gave back more than the opponent had given; ${leftWorse} left the player below 50%.\n`,
 )
 
 // ---------- mates ----------
