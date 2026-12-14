@@ -54,6 +54,8 @@ describe('reading game metadata', () => {
     expect(timeClass('900+10')).toBe('rapid') // 900 + 400 = 1300 s
     expect(timeClass('900+15')).toBe('classical') // 1500 s
     expect(timeClass('1800')).toBe('classical')
+    expect(timeClass('40/7200')).toBe('classical')
+    expect(timeClass('40/5400+30:1800+30')).toBe('classical')
     expect(timeClass('1/86400')).toBe('daily')
     expect(timeClass('-')).toBe('unknown')
     expect(timeClass(undefined)).toBe('unknown')
@@ -165,6 +167,18 @@ describe('insights across games', () => {
   it('orders undated games by when they were reviewed', () => {
     const undated = games.map((g, i) => ({ ...g, date: null, reviewedAt: 10 - i }))
     expect(chronological(undated).map((g) => g.id)).toEqual(['g2', 'g1', 'g0'])
+  })
+
+  it('orders undated games by reviewedAt alongside dated games instead of forcing them oldest', () => {
+    const older = { ...games[0]!, id: 'older', date: '2024-01-01', reviewedAt: 1 }
+    const undated = {
+      ...games[1]!,
+      id: 'undated',
+      date: null,
+      reviewedAt: Date.parse('2025-06-15T12:00:00Z'),
+    }
+    const newer = { ...games[2]!, id: 'newer', date: '2026-01-01', reviewedAt: 2 }
+    expect(chronological([newer, undated, older]).map((g) => g.id)).toEqual(['older', 'undated', 'newer'])
   })
 })
 
