@@ -35,13 +35,38 @@ jobs:
       - run: pnpm build
       # Fails if the download a visitor pays for grows past its budget (scripts/check-bundle.mjs).
       - run: pnpm budget
-      - run: pnpm exec playwright install --with-deps chromium
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            projects: --project=chromium --project=full-engine
+          - browser: firefox
+            projects: --project=firefox
+          - browser: webkit
+            projects: --project=webkit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/build-engine-fixture.mjs
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
         working-directory: apps/web
-      - run: pnpm --filter @chessreview/web e2e
+      - run: pnpm exec playwright test ${{ matrix.projects }}
+        working-directory: apps/web
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.browser }}
           path: apps/web/test-results
 
   reference:

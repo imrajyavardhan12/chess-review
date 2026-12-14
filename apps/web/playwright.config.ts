@@ -10,25 +10,42 @@ export default defineConfig({
   expect: { timeout: 90_000 },
   fullyParallel: false, // one analysis at a time keeps timings honest on small CI machines
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  retries: 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     trace: 'retain-on-failure',
     // Requests answered by the offline service worker bypass page.route mocks; e2e/offline.spec.ts opts in.
     serviceWorkers: 'block',
-    // Some sandboxes route localhost through a system proxy, which stalls the first request.
-    launchOptions: { args: ['--no-proxy-server'] },
   },
   projects: [
     {
       name: 'chromium',
       testIgnore: 'full-engine.spec.ts',
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:4173' },
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: 'http://127.0.0.1:4173',
+        // Some sandboxes route localhost through a system proxy, which stalls the first request.
+        launchOptions: { args: ['--no-proxy-server'] },
+      },
     },
     {
       name: 'full-engine',
       testMatch: 'full-engine.spec.ts',
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://127.0.0.1:4175' },
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: 'http://127.0.0.1:4175',
+        launchOptions: { args: ['--no-proxy-server'] },
+      },
+    },
+    {
+      name: 'firefox',
+      testIgnore: 'full-engine.spec.ts',
+      use: { ...devices['Desktop Firefox'], baseURL: 'http://127.0.0.1:4173' },
+    },
+    {
+      name: 'webkit',
+      testIgnore: 'full-engine.spec.ts',
+      use: { ...devices['Desktop Safari'], baseURL: 'http://127.0.0.1:4173' },
     },
   ],
   webServer: [
