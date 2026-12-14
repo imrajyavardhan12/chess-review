@@ -1,7 +1,7 @@
 import type { Label } from './types'
 
 /** Bump whenever classification rules or the Review shape change. Part of the cache key. */
-export const ANALYSIS_VERSION = 5
+export const ANALYSIS_VERSION = 6
 /**
  * Earliest `ANALYSIS_VERSION` whose stored reviews carry enough raw engine data (`evals`, `lines`,
  * `bestUci`, `gap`) to be rebuilt in place under newer classification rules without running Stockfish.

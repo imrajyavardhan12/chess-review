@@ -1,6 +1,8 @@
 import type { OpeningBook } from './book'
 import { ReviewFileError, validateReviewEntry } from './exchange'
+import { refreshPuzzleForReview } from './rebuild'
 import { ANALYSIS_VERSION, MIN_REBUILD_VERSION } from './rules'
+import type { Explanation } from './tactics'
 import { BOX_DAYS, type PuzzlePerspective, type PuzzleRecord } from './train'
 import { LABELS, PHASES, type Label, type Phase, type Review } from './types'
 
@@ -116,6 +118,7 @@ function validatePuzzleRecord(raw: unknown, index: number): PuzzleRecord {
 export async function importBackup(
   text: string,
   loadBook?: () => Promise<OpeningBook>,
+  loadExplain?: () => Promise<(review: Review, moveIndex: number) => Explanation | null>,
 ): Promise<ImportedBackup> {
   let raw: unknown
   try {
@@ -135,6 +138,7 @@ export async function importBackup(
 
   const reviews: BackupReviewEntry[] = []
   const idMap = new Map<string, string>()
+  const rebuiltByNewId = new Map<string, Review>()
   let rebuiltReviews = 0
   let skippedReviews = 0
   for (const [i, entry] of raw.reviews.entries()) {
@@ -157,15 +161,22 @@ export async function importBackup(
     )
     if (checked.rebuilt) {
       rebuiltReviews++
+      rebuiltByNewId.set(checked.id, checked.review)
       if (isStr(entry.id) && entry.id !== checked.id) idMap.set(entry.id, checked.id)
     }
     reviews.push({ id: checked.id, pgn: checked.pgn, review: checked.review, createdAt: entry.createdAt })
   }
 
-  const puzzles = raw.puzzles.map((p, i) => {
-    const valid = validatePuzzleRecord(p, i)
+  const validatedPuzzles = raw.puzzles.map((p, i) => validatePuzzleRecord(p, i))
+  const explain =
+    loadExplain && validatedPuzzles.some((p) => p.puzzle !== null && idMap.has(p.gameId))
+      ? await loadExplain()
+      : undefined
+  const puzzles = validatedPuzzles.map((valid) => {
     const nextGameId = idMap.get(valid.gameId)
-    return nextGameId ? { ...valid, gameId: nextGameId } : valid
+    return nextGameId
+      ? refreshPuzzleForReview(valid, nextGameId, rebuiltByNewId.get(nextGameId), explain)
+      : valid
   })
   return { reviews, puzzles, rebuiltReviews, skippedReviews }
 }

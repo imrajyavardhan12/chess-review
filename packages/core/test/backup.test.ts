@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   ANALYSIS_VERSION,
@@ -111,6 +112,34 @@ describe('device backup export and import', () => {
     expect(restored.reviews[0]!.id).toBe(rev.id)
     expect(restored.reviews[0]!.review.schemaVersion).toBe(ANALYSIS_VERSION)
     expect(restored.puzzles[0]!.gameId).toBe(rev.id)
+  })
+
+  it('rebuilds a real v5 backup in place, remaps puzzle gameIds, and refreshes stale Miss puzzle labels', async () => {
+    const sample = JSON.parse(readFileSync(new URL('./v5-sample.json', import.meta.url), 'utf8')) as {
+      id: string
+      pgn: string
+      review: BackupReviewEntry['review']
+    }
+    expect(sample.review.schemaVersion).toBe(5)
+    expect(sample.review.moves[4]!.label).toBe('Miss')
+    const puz = samplePuzzle({
+      gameId: sample.id,
+      puzzle: { ...samplePuzzle().puzzle!, moveIndex: 4, label: 'Miss' },
+    })
+    const text = exportBackup(
+      [{ id: sample.id, pgn: sample.pgn, review: sample.review, createdAt: 1_700_000_000_000 }],
+      [puz],
+      '2026-12-01T00:00:00.000Z',
+    )
+    const restored = await importBackup(text, async () => realBook())
+    const expectedId = await reviewKey(sample.pgn, sample.review.settings)
+    expect(restored.rebuiltReviews).toBe(1)
+    expect(restored.reviews[0]!.id).toBe(expectedId)
+    expect(restored.reviews[0]!.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    expect(restored.reviews[0]!.review.moves[4]!.label).toBe('Blunder')
+    expect(restored.puzzles[0]!.gameId).toBe(expectedId)
+    expect(restored.puzzles[0]!.puzzle?.label).toBe('Blunder')
+    expect(restored.puzzles[0]!.progress).toEqual(puz.progress)
   })
 
   it('skips reviews from older analysis versions when no opening book is supplied', async () => {

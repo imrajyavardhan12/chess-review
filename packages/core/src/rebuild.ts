@@ -3,6 +3,8 @@ import { parseGame, type ParsedGame } from './pgn'
 import { buildReview } from './review'
 import { MATE_CP, PV_PLIES } from './rules'
 import { reviewKey } from './settings'
+import type { Explanation } from './tactics'
+import { puzzleTactic, type PuzzleRecord } from './train'
 import type { EngineRecord, Review } from './types'
 import { winPercent } from './winchance'
 
@@ -53,4 +55,24 @@ export async function rebuildReview(
   const rebuilt = buildReview(game, records, book, review.settings)
   const id = await reviewKey(pgn, review.settings)
   return { id, pgn, review: rebuilt }
+}
+
+/**
+ * Updates a stored Train puzzle when its parent review is rebuilt under newer classification rules:
+ * remaps `gameId`, refreshes the move's label and tactic/perspective from the rebuilt review, and
+ * preserves all spaced-repetition `progress`.
+ */
+export function refreshPuzzleForReview(
+  record: PuzzleRecord,
+  nextGameId: string,
+  review: Review | undefined,
+  explain?: (review: Review, moveIndex: number) => Explanation | null,
+): PuzzleRecord {
+  if (!review || !record.puzzle) return { ...record, gameId: nextGameId }
+  const mv = review.moves[record.puzzle.moveIndex]
+  if (!mv) return { ...record, gameId: nextGameId }
+  const nextPuzzle = { ...record.puzzle, label: mv.label }
+  if (!explain) return { ...record, gameId: nextGameId, puzzle: nextPuzzle }
+  const { tactic, perspective } = puzzleTactic(explain(review, record.puzzle.moveIndex))
+  return { ...record, gameId: nextGameId, tactic, perspective, puzzle: nextPuzzle }
 }

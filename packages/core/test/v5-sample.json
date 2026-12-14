@@ -1,0 +1,529 @@
+{
+  "id": "22fa02f140a6ab0f",
+  "pgn": "[Event \"Synthetic\"]\n[White \"White\"]\n[Black \"Black\"]\n[Result \"*\"]\n\n1. e4 Nf6 2. e5 d5 3. exd6 exd6 4. Nf3 Nc6 5. Bc4 Be7 6. O-O O-O 7. d4 Bg4 8. h3 Bh5 9. Re1 *\n",
+  "review": {
+    "schemaVersion": 5,
+    "settings": {
+      "depth": 16,
+      "nodes": 1500000,
+      "hashMb": 16,
+      "engine": "stockfish-19-lite-single"
+    },
+    "white": "White",
+    "black": "Black",
+    "result": "*",
+    "headers": {
+      "Event": "Synthetic",
+      "Site": "?",
+      "Date": "????.??.??",
+      "Round": "?",
+      "White": "White",
+      "Black": "Black",
+      "Result": "*"
+    },
+    "opening": "Alekhine Defense",
+    "eco": "B02",
+    "fens": [
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2",
+      "rnbqkb1r/pppppppp/5n2/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2",
+      "rnbqkb1r/ppp1pppp/5n2/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+      "rnbqkb1r/ppp1pppp/3P1n2/8/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3",
+      "rnbqkb1r/ppp2ppp/3p1n2/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 4",
+      "rnbqkb1r/ppp2ppp/3p1n2/8/8/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 4",
+      "r1bqkb1r/ppp2ppp/2np1n2/8/8/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 5",
+      "r1bqkb1r/ppp2ppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 5",
+      "r1bqk2r/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 6",
+      "r1bqk2r/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 6",
+      "r1bq1rk1/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQ1RK1 w - - 6 7",
+      "r1bq1rk1/ppp1bppp/2np1n2/8/2BP4/5N2/PPP2PPP/RNBQ1RK1 b - - 0 7",
+      "r2q1rk1/ppp1bppp/2np1n2/8/2BP2b1/5N2/PPP2PPP/RNBQ1RK1 w - - 1 8",
+      "r2q1rk1/ppp1bppp/2np1n2/8/2BP2b1/5N1P/PPP2PP1/RNBQ1RK1 b - - 0 8",
+      "r2q1rk1/ppp1bppp/2np1n2/7b/2BP4/5N1P/PPP2PP1/RNBQ1RK1 w - - 1 9",
+      "r2q1rk1/ppp1bppp/2np1n2/7b/2BP4/5N1P/PPP2PP1/RNBQR1K1 b - - 2 9"
+    ],
+    "evals": [
+      {
+        "cp": 39,
+        "mate": null
+      },
+      {
+        "cp": 37,
+        "mate": null
+      },
+      {
+        "cp": 74,
+        "mate": null
+      },
+      {
+        "cp": 66,
+        "mate": null
+      },
+      {
+        "cp": 505,
+        "mate": null
+      },
+      {
+        "cp": -56,
+        "mate": null
+      },
+      {
+        "cp": -13,
+        "mate": null
+      },
+      {
+        "cp": -18,
+        "mate": null
+      },
+      {
+        "cp": -2,
+        "mate": null
+      },
+      {
+        "cp": -41,
+        "mate": null
+      },
+      {
+        "cp": -14,
+        "mate": null
+      },
+      {
+        "cp": -33,
+        "mate": null
+      },
+      {
+        "cp": -12,
+        "mate": null
+      },
+      {
+        "cp": -10,
+        "mate": null
+      },
+      {
+        "cp": -14,
+        "mate": null
+      },
+      {
+        "cp": -158,
+        "mate": null
+      },
+      {
+        "cp": 2,
+        "mate": null
+      },
+      {
+        "cp": -127,
+        "mate": null
+      }
+    ],
+    "lines": [
+      ["e2e4"],
+      ["c7c5"],
+      ["e4e5"],
+      ["f6d5"],
+      ["e5f6"],
+      ["d8d6"],
+      ["d2d4"],
+      ["d6d5"],
+      ["d2d4"],
+      ["d6d5"],
+      ["d2d4"],
+      ["d6d5"],
+      ["d2d4"],
+      ["d6d5"],
+      ["d4d5"],
+      ["g4f3"],
+      ["d4d5"],
+      ["h5f3"]
+    ],
+    "winSeries": [
+      53.58387144707508, 53.400665785633464, 56.770014761738565, 56.04570759825421, 86.52328748321796,
+      44.86327495624493, 48.80355243833374, 48.343670268785594, 49.815896832005215, 46.23301956955016,
+      48.711557303526725, 46.96601598181785, 48.8955556790248, 49.079583987119136, 48.711557303526725,
+      35.85257312416039, 50.18410316799476, 38.51787270047305
+    ],
+    "moves": [
+      {
+        "ply": 1,
+        "color": "w",
+        "number": 1,
+        "san": "e4",
+        "uci": "e2e4",
+        "bestSan": "e4",
+        "bestUci": "e2e4",
+        "winBefore": 53.58387144707508,
+        "winAfter": 53.400665785633464,
+        "loss": 0,
+        "cpLoss": 0,
+        "accuracy": 100,
+        "label": "Book",
+        "phase": "opening",
+        "gap": 1.4679399230088777,
+        "clockMs": null
+      },
+      {
+        "ply": 2,
+        "color": "b",
+        "number": 1,
+        "san": "Nf6",
+        "uci": "g8f6",
+        "bestSan": "c5",
+        "bestUci": "c7c5",
+        "winBefore": 46.599334214366536,
+        "winAfter": 43.229985238261435,
+        "loss": 3.369348976105101,
+        "cpLoss": 37,
+        "accuracy": 100,
+        "label": "Book",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 3,
+        "color": "w",
+        "number": 2,
+        "san": "e5",
+        "uci": "e4e5",
+        "bestSan": "e5",
+        "bestUci": "e4e5",
+        "winBefore": 56.770014761738565,
+        "winAfter": 56.04570759825421,
+        "loss": 0,
+        "cpLoss": 0,
+        "accuracy": 100,
+        "label": "Book",
+        "phase": "opening",
+        "gap": 6.217725224905152,
+        "clockMs": null
+      },
+      {
+        "ply": 4,
+        "color": "b",
+        "number": 2,
+        "san": "d5",
+        "uci": "d7d5",
+        "bestSan": "Nd5",
+        "bestUci": "f6d5",
+        "winBefore": 43.95429240174579,
+        "winAfter": 13.476712516782044,
+        "loss": 30.477579884963745,
+        "cpLoss": 439,
+        "accuracy": 24.200520351794196,
+        "label": "Blunder",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 5,
+        "color": "w",
+        "number": 3,
+        "san": "exd6",
+        "uci": "e5d6",
+        "bestSan": "exf6",
+        "bestUci": "e5f6",
+        "winBefore": 86.52328748321796,
+        "winAfter": 44.86327495624493,
+        "loss": 41.66001252697303,
+        "cpLoss": 561,
+        "accuracy": 13.651443242530506,
+        "label": "Miss",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 6,
+        "color": "b",
+        "number": 3,
+        "san": "exd6",
+        "uci": "e7d6",
+        "bestSan": "Qxd6",
+        "bestUci": "d8d6",
+        "winBefore": 55.13672504375507,
+        "winAfter": 51.19644756166626,
+        "loss": 3.94027748208881,
+        "cpLoss": 43,
+        "accuracy": 83.73565333516369,
+        "label": "Good",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 7,
+        "color": "w",
+        "number": 4,
+        "san": "Nf3",
+        "uci": "g1f3",
+        "bestSan": "d4",
+        "bestUci": "d2d4",
+        "winBefore": 48.80355243833374,
+        "winAfter": 48.343670268785594,
+        "loss": 0.45988216954814476,
+        "cpLoss": 5,
+        "accuracy": 97.95470739628786,
+        "label": "Excellent",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 8,
+        "color": "b",
+        "number": 4,
+        "san": "Nc6",
+        "uci": "b8c6",
+        "bestSan": "d5",
+        "bestUci": "d6d5",
+        "winBefore": 51.656329731214406,
+        "winAfter": 50.184103167994785,
+        "loss": 1.4722265632196212,
+        "cpLoss": 16,
+        "accuracy": 93.59432552719228,
+        "label": "Excellent",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 9,
+        "color": "w",
+        "number": 5,
+        "san": "Bc4",
+        "uci": "f1c4",
+        "bestSan": "d4",
+        "bestUci": "d2d4",
+        "winBefore": 49.815896832005215,
+        "winAfter": 46.23301956955016,
+        "loss": 3.5828772624550567,
+        "cpLoss": 39,
+        "accuracy": 85.09853839695067,
+        "label": "Good",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 10,
+        "color": "b",
+        "number": 5,
+        "san": "Be7",
+        "uci": "f8e7",
+        "bestSan": "d5",
+        "bestUci": "d6d5",
+        "winBefore": 53.76698043044984,
+        "winAfter": 51.288442696473275,
+        "loss": 2.478537733976566,
+        "cpLoss": 27,
+        "accuracy": 89.44628914909677,
+        "label": "Good",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 11,
+        "color": "w",
+        "number": 6,
+        "san": "O-O",
+        "uci": "e1g1",
+        "bestSan": "d4",
+        "bestUci": "d2d4",
+        "winBefore": 48.711557303526725,
+        "winAfter": 46.96601598181785,
+        "loss": 1.7455413217088775,
+        "cpLoss": 19,
+        "accuracy": 92.44967911395192,
+        "label": "Excellent",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 12,
+        "color": "b",
+        "number": 6,
+        "san": "O-O",
+        "uci": "e8g8",
+        "bestSan": "d5",
+        "bestUci": "d6d5",
+        "winBefore": 53.03398401818215,
+        "winAfter": 51.1044443209752,
+        "loss": 1.9295396972069554,
+        "cpLoss": 21,
+        "accuracy": 91.68672723440741,
+        "label": "Excellent",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 13,
+        "color": "w",
+        "number": 7,
+        "san": "d4",
+        "uci": "d2d4",
+        "bestSan": "d4",
+        "bestUci": "d2d4",
+        "winBefore": 48.8955556790248,
+        "winAfter": 49.079583987119136,
+        "loss": 0,
+        "cpLoss": 0,
+        "accuracy": 100,
+        "label": "Best",
+        "phase": "opening",
+        "gap": 0.36796183783763325,
+        "clockMs": null
+      },
+      {
+        "ply": 14,
+        "color": "b",
+        "number": 7,
+        "san": "Bg4",
+        "uci": "c8g4",
+        "bestSan": "d5",
+        "bestUci": "d6d5",
+        "winBefore": 50.920416012880864,
+        "winAfter": 51.288442696473275,
+        "loss": 0,
+        "cpLoss": 0,
+        "accuracy": 99.9999,
+        "label": "Excellent",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 15,
+        "color": "w",
+        "number": 8,
+        "san": "h3",
+        "uci": "h2h3",
+        "bestSan": "d5",
+        "bestUci": "d4d5",
+        "winBefore": 48.711557303526725,
+        "winAfter": 35.85257312416039,
+        "loss": 12.858984179366331,
+        "cpLoss": 144,
+        "accuracy": 55.76997316173686,
+        "label": "Mistake",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 16,
+        "color": "b",
+        "number": 8,
+        "san": "Bh5",
+        "uci": "g4h5",
+        "bestSan": "Bxf3",
+        "bestUci": "g4f3",
+        "winBefore": 64.14742687583961,
+        "winAfter": 49.81589683200524,
+        "loss": 14.331530043834377,
+        "cpLoss": 160,
+        "accuracy": 52.10984400963199,
+        "label": "Miss",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      },
+      {
+        "ply": 17,
+        "color": "w",
+        "number": 9,
+        "san": "Re1",
+        "uci": "f1e1",
+        "bestSan": "d5",
+        "bestUci": "d4d5",
+        "winBefore": 50.18410316799476,
+        "winAfter": 38.51787270047305,
+        "loss": 11.666230467521714,
+        "cpLoss": 129,
+        "accuracy": 58.91158187897836,
+        "label": "Miss",
+        "phase": "opening",
+        "gap": null,
+        "clockMs": null
+      }
+    ],
+    "accuracy": {
+      "white": 48.764279878197975,
+      "black": 56.988489623231715
+    },
+    "counts": {
+      "white": {
+        "Book": 2,
+        "Miss": 2,
+        "Excellent": 2,
+        "Good": 1,
+        "Best": 1,
+        "Mistake": 1
+      },
+      "black": {
+        "Book": 1,
+        "Blunder": 1,
+        "Good": 2,
+        "Excellent": 3,
+        "Miss": 1
+      }
+    },
+    "phases": {
+      "white": {
+        "opening": 78.20399146560402,
+        "middlegame": null,
+        "endgame": null
+      },
+      "black": {
+        "opening": 79.34665745091078,
+        "middlegame": null,
+        "endgame": null
+      }
+    },
+    "acpl": {
+      "white": 99.66666666666667,
+      "black": 92.875
+    },
+    "ratingEstimate": {
+      "white": 1140,
+      "black": 1220
+    }
+  },
+  "reviewJson": "{\"format\":\"chessreview-review\",\"version\":1,\"id\":\"22fa02f140a6ab0f\",\"pgn\":\"[Event \\\"Synthetic\\\"]\\n[White \\\"White\\\"]\\n[Black \\\"Black\\\"]\\n[Result \\\"*\\\"]\\n\\n1. e4 Nf6 2. e5 d5 3. exd6 exd6 4. Nf3 Nc6 5. Bc4 Be7 6. O-O O-O 7. d4 Bg4 8. h3 Bh5 9. Re1 *\\n\",\"review\":{\"schemaVersion\":5,\"settings\":{\"depth\":16,\"nodes\":1500000,\"hashMb\":16,\"engine\":\"stockfish-19-lite-single\"},\"white\":\"White\",\"black\":\"Black\",\"result\":\"*\",\"headers\":{\"Event\":\"Synthetic\",\"Site\":\"?\",\"Date\":\"????.??.??\",\"Round\":\"?\",\"White\":\"White\",\"Black\":\"Black\",\"Result\":\"*\"},\"opening\":\"Alekhine Defense\",\"eco\":\"B02\",\"fens\":[\"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\",\"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1\",\"rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2\",\"rnbqkb1r/pppppppp/5n2/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2\",\"rnbqkb1r/ppp1pppp/5n2/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3\",\"rnbqkb1r/ppp1pppp/3P1n2/8/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3\",\"rnbqkb1r/ppp2ppp/3p1n2/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 4\",\"rnbqkb1r/ppp2ppp/3p1n2/8/8/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 4\",\"r1bqkb1r/ppp2ppp/2np1n2/8/8/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 5\",\"r1bqkb1r/ppp2ppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 5\",\"r1bqk2r/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 6\",\"r1bqk2r/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 6\",\"r1bq1rk1/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQ1RK1 w - - 6 7\",\"r1bq1rk1/ppp1bppp/2np1n2/8/2BP4/5N2/PPP2PPP/RNBQ1RK1 b - - 0 7\",\"r2q1rk1/ppp1bppp/2np1n2/8/2BP2b1/5N2/PPP2PPP/RNBQ1RK1 w - - 1 8\",\"r2q1rk1/ppp1bppp/2np1n2/8/2BP2b1/5N1P/PPP2PP1/RNBQ1RK1 b - - 0 8\",\"r2q1rk1/ppp1bppp/2np1n2/7b/2BP4/5N1P/PPP2PP1/RNBQ1RK1 w - - 1 9\",\"r2q1rk1/ppp1bppp/2np1n2/7b/2BP4/5N1P/PPP2PP1/RNBQR1K1 b - - 2 9\"],\"evals\":[{\"cp\":39,\"mate\":null},{\"cp\":37,\"mate\":null},{\"cp\":74,\"mate\":null},{\"cp\":66,\"mate\":null},{\"cp\":505,\"mate\":null},{\"cp\":-56,\"mate\":null},{\"cp\":-13,\"mate\":null},{\"cp\":-18,\"mate\":null},{\"cp\":-2,\"mate\":null},{\"cp\":-41,\"mate\":null},{\"cp\":-14,\"mate\":null},{\"cp\":-33,\"mate\":null},{\"cp\":-12,\"mate\":null},{\"cp\":-10,\"mate\":null},{\"cp\":-14,\"mate\":null},{\"cp\":-158,\"mate\":null},{\"cp\":2,\"mate\":null},{\"cp\":-127,\"mate\":null}],\"lines\":[[\"e2e4\"],[\"c7c5\"],[\"e4e5\"],[\"f6d5\"],[\"e5f6\"],[\"d8d6\"],[\"d2d4\"],[\"d6d5\"],[\"d2d4\"],[\"d6d5\"],[\"d2d4\"],[\"d6d5\"],[\"d2d4\"],[\"d6d5\"],[\"d4d5\"],[\"g4f3\"],[\"d4d5\"],[\"h5f3\"]],\"winSeries\":[53.58387144707508,53.400665785633464,56.770014761738565,56.04570759825421,86.52328748321796,44.86327495624493,48.80355243833374,48.343670268785594,49.815896832005215,46.23301956955016,48.711557303526725,46.96601598181785,48.8955556790248,49.079583987119136,48.711557303526725,35.85257312416039,50.18410316799476,38.51787270047305],\"moves\":[{\"ply\":1,\"color\":\"w\",\"number\":1,\"san\":\"e4\",\"uci\":\"e2e4\",\"bestSan\":\"e4\",\"bestUci\":\"e2e4\",\"winBefore\":53.58387144707508,\"winAfter\":53.400665785633464,\"loss\":0,\"cpLoss\":0,\"accuracy\":100,\"label\":\"Book\",\"phase\":\"opening\",\"gap\":1.4679399230088777,\"clockMs\":null},{\"ply\":2,\"color\":\"b\",\"number\":1,\"san\":\"Nf6\",\"uci\":\"g8f6\",\"bestSan\":\"c5\",\"bestUci\":\"c7c5\",\"winBefore\":46.599334214366536,\"winAfter\":43.229985238261435,\"loss\":3.369348976105101,\"cpLoss\":37,\"accuracy\":100,\"label\":\"Book\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":3,\"color\":\"w\",\"number\":2,\"san\":\"e5\",\"uci\":\"e4e5\",\"bestSan\":\"e5\",\"bestUci\":\"e4e5\",\"winBefore\":56.770014761738565,\"winAfter\":56.04570759825421,\"loss\":0,\"cpLoss\":0,\"accuracy\":100,\"label\":\"Book\",\"phase\":\"opening\",\"gap\":6.217725224905152,\"clockMs\":null},{\"ply\":4,\"color\":\"b\",\"number\":2,\"san\":\"d5\",\"uci\":\"d7d5\",\"bestSan\":\"Nd5\",\"bestUci\":\"f6d5\",\"winBefore\":43.95429240174579,\"winAfter\":13.476712516782044,\"loss\":30.477579884963745,\"cpLoss\":439,\"accuracy\":24.200520351794196,\"label\":\"Blunder\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":5,\"color\":\"w\",\"number\":3,\"san\":\"exd6\",\"uci\":\"e5d6\",\"bestSan\":\"exf6\",\"bestUci\":\"e5f6\",\"winBefore\":86.52328748321796,\"winAfter\":44.86327495624493,\"loss\":41.66001252697303,\"cpLoss\":561,\"accuracy\":13.651443242530506,\"label\":\"Miss\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":6,\"color\":\"b\",\"number\":3,\"san\":\"exd6\",\"uci\":\"e7d6\",\"bestSan\":\"Qxd6\",\"bestUci\":\"d8d6\",\"winBefore\":55.13672504375507,\"winAfter\":51.19644756166626,\"loss\":3.94027748208881,\"cpLoss\":43,\"accuracy\":83.73565333516369,\"label\":\"Good\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":7,\"color\":\"w\",\"number\":4,\"san\":\"Nf3\",\"uci\":\"g1f3\",\"bestSan\":\"d4\",\"bestUci\":\"d2d4\",\"winBefore\":48.80355243833374,\"winAfter\":48.343670268785594,\"loss\":0.45988216954814476,\"cpLoss\":5,\"accuracy\":97.95470739628786,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":8,\"color\":\"b\",\"number\":4,\"san\":\"Nc6\",\"uci\":\"b8c6\",\"bestSan\":\"d5\",\"bestUci\":\"d6d5\",\"winBefore\":51.656329731214406,\"winAfter\":50.184103167994785,\"loss\":1.4722265632196212,\"cpLoss\":16,\"accuracy\":93.59432552719228,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":9,\"color\":\"w\",\"number\":5,\"san\":\"Bc4\",\"uci\":\"f1c4\",\"bestSan\":\"d4\",\"bestUci\":\"d2d4\",\"winBefore\":49.815896832005215,\"winAfter\":46.23301956955016,\"loss\":3.5828772624550567,\"cpLoss\":39,\"accuracy\":85.09853839695067,\"label\":\"Good\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":10,\"color\":\"b\",\"number\":5,\"san\":\"Be7\",\"uci\":\"f8e7\",\"bestSan\":\"d5\",\"bestUci\":\"d6d5\",\"winBefore\":53.76698043044984,\"winAfter\":51.288442696473275,\"loss\":2.478537733976566,\"cpLoss\":27,\"accuracy\":89.44628914909677,\"label\":\"Good\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":11,\"color\":\"w\",\"number\":6,\"san\":\"O-O\",\"uci\":\"e1g1\",\"bestSan\":\"d4\",\"bestUci\":\"d2d4\",\"winBefore\":48.711557303526725,\"winAfter\":46.96601598181785,\"loss\":1.7455413217088775,\"cpLoss\":19,\"accuracy\":92.44967911395192,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":12,\"color\":\"b\",\"number\":6,\"san\":\"O-O\",\"uci\":\"e8g8\",\"bestSan\":\"d5\",\"bestUci\":\"d6d5\",\"winBefore\":53.03398401818215,\"winAfter\":51.1044443209752,\"loss\":1.9295396972069554,\"cpLoss\":21,\"accuracy\":91.68672723440741,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":13,\"color\":\"w\",\"number\":7,\"san\":\"d4\",\"uci\":\"d2d4\",\"bestSan\":\"d4\",\"bestUci\":\"d2d4\",\"winBefore\":48.8955556790248,\"winAfter\":49.079583987119136,\"loss\":0,\"cpLoss\":0,\"accuracy\":100,\"label\":\"Best\",\"phase\":\"opening\",\"gap\":0.36796183783763325,\"clockMs\":null},{\"ply\":14,\"color\":\"b\",\"number\":7,\"san\":\"Bg4\",\"uci\":\"c8g4\",\"bestSan\":\"d5\",\"bestUci\":\"d6d5\",\"winBefore\":50.920416012880864,\"winAfter\":51.288442696473275,\"loss\":0,\"cpLoss\":0,\"accuracy\":99.9999,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":15,\"color\":\"w\",\"number\":8,\"san\":\"h3\",\"uci\":\"h2h3\",\"bestSan\":\"d5\",\"bestUci\":\"d4d5\",\"winBefore\":48.711557303526725,\"winAfter\":35.85257312416039,\"loss\":12.858984179366331,\"cpLoss\":144,\"accuracy\":55.76997316173686,\"label\":\"Mistake\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":16,\"color\":\"b\",\"number\":8,\"san\":\"Bh5\",\"uci\":\"g4h5\",\"bestSan\":\"Bxf3\",\"bestUci\":\"g4f3\",\"winBefore\":64.14742687583961,\"winAfter\":49.81589683200524,\"loss\":14.331530043834377,\"cpLoss\":160,\"accuracy\":52.10984400963199,\"label\":\"Miss\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":17,\"color\":\"w\",\"number\":9,\"san\":\"Re1\",\"uci\":\"f1e1\",\"bestSan\":\"d5\",\"bestUci\":\"d4d5\",\"winBefore\":50.18410316799476,\"winAfter\":38.51787270047305,\"loss\":11.666230467521714,\"cpLoss\":129,\"accuracy\":58.91158187897836,\"label\":\"Miss\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null}],\"accuracy\":{\"white\":48.764279878197975,\"black\":56.988489623231715},\"counts\":{\"white\":{\"Book\":2,\"Miss\":2,\"Excellent\":2,\"Good\":1,\"Best\":1,\"Mistake\":1},\"black\":{\"Book\":1,\"Blunder\":1,\"Good\":2,\"Excellent\":3,\"Miss\":1}},\"phases\":{\"white\":{\"opening\":78.20399146560402,\"middlegame\":null,\"endgame\":null},\"black\":{\"opening\":79.34665745091078,\"middlegame\":null,\"endgame\":null}},\"acpl\":{\"white\":99.66666666666667,\"black\":92.875},\"ratingEstimate\":{\"white\":1140,\"black\":1220}}}",
+  "backupJson": "{\"format\":\"chessreview-backup\",\"version\":1,\"exportedAt\":\"2026-12-01T00:00:00.000Z\",\"reviews\":[{\"id\":\"22fa02f140a6ab0f\",\"pgn\":\"[Event \\\"Synthetic\\\"]\\n[White \\\"White\\\"]\\n[Black \\\"Black\\\"]\\n[Result \\\"*\\\"]\\n\\n1. e4 Nf6 2. e5 d5 3. exd6 exd6 4. Nf3 Nc6 5. Bc4 Be7 6. O-O O-O 7. d4 Bg4 8. h3 Bh5 9. Re1 *\\n\",\"review\":{\"schemaVersion\":5,\"settings\":{\"depth\":16,\"nodes\":1500000,\"hashMb\":16,\"engine\":\"stockfish-19-lite-single\"},\"white\":\"White\",\"black\":\"Black\",\"result\":\"*\",\"headers\":{\"Event\":\"Synthetic\",\"Site\":\"?\",\"Date\":\"????.??.??\",\"Round\":\"?\",\"White\":\"White\",\"Black\":\"Black\",\"Result\":\"*\"},\"opening\":\"Alekhine Defense\",\"eco\":\"B02\",\"fens\":[\"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\",\"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1\",\"rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2\",\"rnbqkb1r/pppppppp/5n2/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2\",\"rnbqkb1r/ppp1pppp/5n2/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3\",\"rnbqkb1r/ppp1pppp/3P1n2/8/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3\",\"rnbqkb1r/ppp2ppp/3p1n2/8/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 4\",\"rnbqkb1r/ppp2ppp/3p1n2/8/8/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 4\",\"r1bqkb1r/ppp2ppp/2np1n2/8/8/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 5\",\"r1bqkb1r/ppp2ppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 5\",\"r1bqk2r/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 6\",\"r1bqk2r/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 6\",\"r1bq1rk1/ppp1bppp/2np1n2/8/2B5/5N2/PPPP1PPP/RNBQ1RK1 w - - 6 7\",\"r1bq1rk1/ppp1bppp/2np1n2/8/2BP4/5N2/PPP2PPP/RNBQ1RK1 b - - 0 7\",\"r2q1rk1/ppp1bppp/2np1n2/8/2BP2b1/5N2/PPP2PPP/RNBQ1RK1 w - - 1 8\",\"r2q1rk1/ppp1bppp/2np1n2/8/2BP2b1/5N1P/PPP2PP1/RNBQ1RK1 b - - 0 8\",\"r2q1rk1/ppp1bppp/2np1n2/7b/2BP4/5N1P/PPP2PP1/RNBQ1RK1 w - - 1 9\",\"r2q1rk1/ppp1bppp/2np1n2/7b/2BP4/5N1P/PPP2PP1/RNBQR1K1 b - - 2 9\"],\"evals\":[{\"cp\":39,\"mate\":null},{\"cp\":37,\"mate\":null},{\"cp\":74,\"mate\":null},{\"cp\":66,\"mate\":null},{\"cp\":505,\"mate\":null},{\"cp\":-56,\"mate\":null},{\"cp\":-13,\"mate\":null},{\"cp\":-18,\"mate\":null},{\"cp\":-2,\"mate\":null},{\"cp\":-41,\"mate\":null},{\"cp\":-14,\"mate\":null},{\"cp\":-33,\"mate\":null},{\"cp\":-12,\"mate\":null},{\"cp\":-10,\"mate\":null},{\"cp\":-14,\"mate\":null},{\"cp\":-158,\"mate\":null},{\"cp\":2,\"mate\":null},{\"cp\":-127,\"mate\":null}],\"lines\":[[\"e2e4\"],[\"c7c5\"],[\"e4e5\"],[\"f6d5\"],[\"e5f6\"],[\"d8d6\"],[\"d2d4\"],[\"d6d5\"],[\"d2d4\"],[\"d6d5\"],[\"d2d4\"],[\"d6d5\"],[\"d2d4\"],[\"d6d5\"],[\"d4d5\"],[\"g4f3\"],[\"d4d5\"],[\"h5f3\"]],\"winSeries\":[53.58387144707508,53.400665785633464,56.770014761738565,56.04570759825421,86.52328748321796,44.86327495624493,48.80355243833374,48.343670268785594,49.815896832005215,46.23301956955016,48.711557303526725,46.96601598181785,48.8955556790248,49.079583987119136,48.711557303526725,35.85257312416039,50.18410316799476,38.51787270047305],\"moves\":[{\"ply\":1,\"color\":\"w\",\"number\":1,\"san\":\"e4\",\"uci\":\"e2e4\",\"bestSan\":\"e4\",\"bestUci\":\"e2e4\",\"winBefore\":53.58387144707508,\"winAfter\":53.400665785633464,\"loss\":0,\"cpLoss\":0,\"accuracy\":100,\"label\":\"Book\",\"phase\":\"opening\",\"gap\":1.4679399230088777,\"clockMs\":null},{\"ply\":2,\"color\":\"b\",\"number\":1,\"san\":\"Nf6\",\"uci\":\"g8f6\",\"bestSan\":\"c5\",\"bestUci\":\"c7c5\",\"winBefore\":46.599334214366536,\"winAfter\":43.229985238261435,\"loss\":3.369348976105101,\"cpLoss\":37,\"accuracy\":100,\"label\":\"Book\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":3,\"color\":\"w\",\"number\":2,\"san\":\"e5\",\"uci\":\"e4e5\",\"bestSan\":\"e5\",\"bestUci\":\"e4e5\",\"winBefore\":56.770014761738565,\"winAfter\":56.04570759825421,\"loss\":0,\"cpLoss\":0,\"accuracy\":100,\"label\":\"Book\",\"phase\":\"opening\",\"gap\":6.217725224905152,\"clockMs\":null},{\"ply\":4,\"color\":\"b\",\"number\":2,\"san\":\"d5\",\"uci\":\"d7d5\",\"bestSan\":\"Nd5\",\"bestUci\":\"f6d5\",\"winBefore\":43.95429240174579,\"winAfter\":13.476712516782044,\"loss\":30.477579884963745,\"cpLoss\":439,\"accuracy\":24.200520351794196,\"label\":\"Blunder\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":5,\"color\":\"w\",\"number\":3,\"san\":\"exd6\",\"uci\":\"e5d6\",\"bestSan\":\"exf6\",\"bestUci\":\"e5f6\",\"winBefore\":86.52328748321796,\"winAfter\":44.86327495624493,\"loss\":41.66001252697303,\"cpLoss\":561,\"accuracy\":13.651443242530506,\"label\":\"Miss\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":6,\"color\":\"b\",\"number\":3,\"san\":\"exd6\",\"uci\":\"e7d6\",\"bestSan\":\"Qxd6\",\"bestUci\":\"d8d6\",\"winBefore\":55.13672504375507,\"winAfter\":51.19644756166626,\"loss\":3.94027748208881,\"cpLoss\":43,\"accuracy\":83.73565333516369,\"label\":\"Good\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":7,\"color\":\"w\",\"number\":4,\"san\":\"Nf3\",\"uci\":\"g1f3\",\"bestSan\":\"d4\",\"bestUci\":\"d2d4\",\"winBefore\":48.80355243833374,\"winAfter\":48.343670268785594,\"loss\":0.45988216954814476,\"cpLoss\":5,\"accuracy\":97.95470739628786,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":8,\"color\":\"b\",\"number\":4,\"san\":\"Nc6\",\"uci\":\"b8c6\",\"bestSan\":\"d5\",\"bestUci\":\"d6d5\",\"winBefore\":51.656329731214406,\"winAfter\":50.184103167994785,\"loss\":1.4722265632196212,\"cpLoss\":16,\"accuracy\":93.59432552719228,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":9,\"color\":\"w\",\"number\":5,\"san\":\"Bc4\",\"uci\":\"f1c4\",\"bestSan\":\"d4\",\"bestUci\":\"d2d4\",\"winBefore\":49.815896832005215,\"winAfter\":46.23301956955016,\"loss\":3.5828772624550567,\"cpLoss\":39,\"accuracy\":85.09853839695067,\"label\":\"Good\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":10,\"color\":\"b\",\"number\":5,\"san\":\"Be7\",\"uci\":\"f8e7\",\"bestSan\":\"d5\",\"bestUci\":\"d6d5\",\"winBefore\":53.76698043044984,\"winAfter\":51.288442696473275,\"loss\":2.478537733976566,\"cpLoss\":27,\"accuracy\":89.44628914909677,\"label\":\"Good\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":11,\"color\":\"w\",\"number\":6,\"san\":\"O-O\",\"uci\":\"e1g1\",\"bestSan\":\"d4\",\"bestUci\":\"d2d4\",\"winBefore\":48.711557303526725,\"winAfter\":46.96601598181785,\"loss\":1.7455413217088775,\"cpLoss\":19,\"accuracy\":92.44967911395192,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":12,\"color\":\"b\",\"number\":6,\"san\":\"O-O\",\"uci\":\"e8g8\",\"bestSan\":\"d5\",\"bestUci\":\"d6d5\",\"winBefore\":53.03398401818215,\"winAfter\":51.1044443209752,\"loss\":1.9295396972069554,\"cpLoss\":21,\"accuracy\":91.68672723440741,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":13,\"color\":\"w\",\"number\":7,\"san\":\"d4\",\"uci\":\"d2d4\",\"bestSan\":\"d4\",\"bestUci\":\"d2d4\",\"winBefore\":48.8955556790248,\"winAfter\":49.079583987119136,\"loss\":0,\"cpLoss\":0,\"accuracy\":100,\"label\":\"Best\",\"phase\":\"opening\",\"gap\":0.36796183783763325,\"clockMs\":null},{\"ply\":14,\"color\":\"b\",\"number\":7,\"san\":\"Bg4\",\"uci\":\"c8g4\",\"bestSan\":\"d5\",\"bestUci\":\"d6d5\",\"winBefore\":50.920416012880864,\"winAfter\":51.288442696473275,\"loss\":0,\"cpLoss\":0,\"accuracy\":99.9999,\"label\":\"Excellent\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":15,\"color\":\"w\",\"number\":8,\"san\":\"h3\",\"uci\":\"h2h3\",\"bestSan\":\"d5\",\"bestUci\":\"d4d5\",\"winBefore\":48.711557303526725,\"winAfter\":35.85257312416039,\"loss\":12.858984179366331,\"cpLoss\":144,\"accuracy\":55.76997316173686,\"label\":\"Mistake\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":16,\"color\":\"b\",\"number\":8,\"san\":\"Bh5\",\"uci\":\"g4h5\",\"bestSan\":\"Bxf3\",\"bestUci\":\"g4f3\",\"winBefore\":64.14742687583961,\"winAfter\":49.81589683200524,\"loss\":14.331530043834377,\"cpLoss\":160,\"accuracy\":52.10984400963199,\"label\":\"Miss\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null},{\"ply\":17,\"color\":\"w\",\"number\":9,\"san\":\"Re1\",\"uci\":\"f1e1\",\"bestSan\":\"d5\",\"bestUci\":\"d4d5\",\"winBefore\":50.18410316799476,\"winAfter\":38.51787270047305,\"loss\":11.666230467521714,\"cpLoss\":129,\"accuracy\":58.91158187897836,\"label\":\"Miss\",\"phase\":\"opening\",\"gap\":null,\"clockMs\":null}],\"accuracy\":{\"white\":48.764279878197975,\"black\":56.988489623231715},\"counts\":{\"white\":{\"Book\":2,\"Miss\":2,\"Excellent\":2,\"Good\":1,\"Best\":1,\"Mistake\":1},\"black\":{\"Book\":1,\"Blunder\":1,\"Good\":2,\"Excellent\":3,\"Miss\":1}},\"phases\":{\"white\":{\"opening\":78.20399146560402,\"middlegame\":null,\"endgame\":null},\"black\":{\"opening\":79.34665745091078,\"middlegame\":null,\"endgame\":null}},\"acpl\":{\"white\":99.66666666666667,\"black\":92.875},\"ratingEstimate\":{\"white\":1140,\"black\":1220}},\"createdAt\":1700000000000}],\"puzzles\":[]}",
+  "sharePayload": {
+    "v": 1,
+    "av": 5,
+    "p": "[Event \"Synthetic\"]\n[White \"White\"]\n[Black \"Black\"]\n[Result \"*\"]\n\n1. e4 Nf6 2. e5 d5 3. exd6 exd6 4. Nf3 Nc6 5. Bc4 Be7 6. O-O O-O 7. d4 Bg4 8. h3 Bh5 9. Re1 *",
+    "s": [16, 1500000, 16, "stockfish-19-lite-single"],
+    "e": [
+      [39, null, "e2e4"],
+      [37, null, "c7c5"],
+      [74, null, "e4e5"],
+      [66, null, "f6d5"],
+      [505, null, "e5f6"],
+      [-56, null, "d8d6"],
+      [-13, null, "d2d4"],
+      [-18, null, "d6d5"],
+      [-2, null, "d2d4"],
+      [-41, null, "d6d5"],
+      [-14, null, "d2d4"],
+      [-33, null, "d6d5"],
+      [-12, null, "d2d4"],
+      [-10, null, "d6d5"],
+      [-14, null, "d4d5"],
+      [-158, null, "g4f3"],
+      [2, null, "d4d5"],
+      [-127, null, "h5f3"]
+    ],
+    "g": {
+      "0": 1.4679399230088777,
+      "2": 6.217725224905152,
+      "12": 0.36796183783763325
+    }
+  }
+}

@@ -65,15 +65,72 @@ describe('buildReview rules', () => {
     expect(r.moves[1]!.loss).toBeGreaterThan(20)
   })
 
-  it('calls a mistake right after the opponent’s mistake a Miss', () => {
-    const r = buildReview(
+  it('calls a mistake right after the opponent’s mistake a Miss only if still at least even', () => {
+    // Black after White's blunder (0 -> -300): staying better (-140) or exact 50% (0) is a Miss.
+    const stillAhead = buildReview(
       game,
       [rec(0, 'd2d4'), rec(-300, 'c7c5'), rec(-140, 'g1f3'), rec(0, null)],
       emptyBook,
       settings,
     )
-    expect(r.moves[0]!.label).toBe('Blunder') // White erred first
-    expect(r.moves[1]!.label).toBe('Miss') // Black was winning and let it slip
+    expect(stillAhead.moves[0]!.label).toBe('Blunder')
+    expect(stillAhead.moves[1]!.label).toBe('Miss')
+
+    const exactEvenBlack = buildReview(
+      game,
+      [rec(0, 'd2d4'), rec(-300, 'c7c5'), rec(0, 'g1f3'), rec(0, null)],
+      emptyBook,
+      settings,
+    )
+    expect(exactEvenBlack.moves[1]!.winAfter).toBe(50)
+    expect(exactEvenBlack.moves[1]!.label).toBe('Miss')
+
+    // Dropping below 50% keeps Mistake or Blunder instead of becoming a Miss.
+    const mistakeBlack = buildReview(
+      game,
+      [rec(0, 'd2d4'), rec(-150, 'c7c5'), rec(50, 'g1f3'), rec(0, null)],
+      emptyBook,
+      settings,
+    )
+    expect(mistakeBlack.moves[1]!.winAfter).toBeLessThan(50)
+    expect(mistakeBlack.moves[1]!.label).toBe('Mistake')
+
+    const blunderBlack = buildReview(
+      game,
+      [rec(0, 'd2d4'), rec(-200, 'c7c5'), rec(100, 'g1f3'), rec(0, null)],
+      emptyBook,
+      settings,
+    )
+    expect(blunderBlack.moves[1]!.winAfter).toBeLessThan(50)
+    expect(blunderBlack.moves[1]!.label).toBe('Blunder')
+
+    // Same rules for White (move 3 after Black blunders on move 2).
+    const exactEvenWhite = buildReview(
+      game,
+      [rec(0, 'e2e4'), rec(0, 'c7c5'), rec(300, 'd2d4'), rec(0, null)],
+      emptyBook,
+      settings,
+    )
+    expect(exactEvenWhite.moves[2]!.winAfter).toBe(50)
+    expect(exactEvenWhite.moves[2]!.label).toBe('Miss')
+
+    const mistakeWhite = buildReview(
+      game,
+      [rec(0, 'e2e4'), rec(0, 'c7c5'), rec(150, 'd2d4'), rec(-50, null)],
+      emptyBook,
+      settings,
+    )
+    expect(mistakeWhite.moves[2]!.winAfter).toBeLessThan(50)
+    expect(mistakeWhite.moves[2]!.label).toBe('Mistake')
+
+    const blunderWhite = buildReview(
+      game,
+      [rec(0, 'e2e4'), rec(0, 'c7c5'), rec(200, 'd2d4'), rec(-100, null)],
+      emptyBook,
+      settings,
+    )
+    expect(blunderWhite.moves[2]!.winAfter).toBeLessThan(50)
+    expect(blunderWhite.moves[2]!.label).toBe('Blunder')
   })
 
   it('does not call it a Miss if the opponent had not erred', () => {
