@@ -461,4 +461,197 @@ describe('upgrading from earlier storage versions', () => {
     expect(await store.resolveId(sample.id)).toBe(sample.id)
     expect(await store.getReview(v6Id)).toBeUndefined()
   })
+
+  it('commits upgrade work in batches, resumes part-way, and skips reviews deleted mid-upgrade', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const bookData = JSON.parse(
+      readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+    ) as BookData
+    const book = createBook(bookData)
+
+    const name = `upgrade-batched-${Math.random()}`
+    const seededIds: string[] = []
+    const expectedV6Ids: string[] = []
+    {
+      const s = await indexedDbStore(name)
+      // Create 15 distinct real v5 reviews (distinct Round headers -> distinct v5 & v6 ids) with linked puzzles.
+      for (let i = 0; i < 15; i++) {
+        const pgn = `[Round "${i}"]\n${sample.pgn}`
+        const v5Id = await reviewKey(pgn, sample.review.settings, 5)
+        const v6Id = await reviewKey(pgn, sample.review.settings)
+        const v5Rev: Review = {
+          ...sample.review,
+          headers: { ...sample.review.headers, Round: String(i) },
+        }
+        seededIds.push(v5Id)
+        expectedV6Ids.push(v6Id)
+        await s.putReview({
+          id: v5Id,
+          pgn,
+          review: v5Rev,
+          summary: summarize(v5Rev),
+          createdAt: 100 + i,
+        })
+        await s.putPuzzles([{ ...puzzle(`p-${i}`, i), gameId: v5Id }])
+      }
+    }
+
+    // Abort mid-upgrade after the first batch commits, simulating a tab closed part-way.
+    const s1 = await indexedDbStore(name)
+    let firstPassProgress = 0
+    await expect(
+      s1.pruneStale(
+        async () => book,
+        'stockfish-19-lite-single',
+        (done) => {
+          firstPassProgress = done
+          if (done === 11) throw new Error('simulated tab close')
+        },
+      ),
+    ).rejects.toThrow(/simulated tab close/)
+    expect(firstPassProgress).toBe(11)
+
+    // At least the first batch (10 reviews) must already be committed as v6 in storage!
+    const midReviews = await s1.allReviews()
+    const midV6 = midReviews.filter((r) => r.review.schemaVersion === ANALYSIS_VERSION)
+    const midV5 = midReviews.filter((r) => r.review.schemaVersion === 5)
+    expect(midV6.length).toBeGreaterThanOrEqual(10)
+    expect(midV5.length).toBe(15 - midV6.length)
+
+    // Delete one remaining v5 review while the second pass is in progress to ensure it is not resurrected.
+    const doomedV5Id = midV5[0]!.id
+    const doomedIdx = seededIds.indexOf(doomedV5Id)
+    const doomedV6Id = expectedV6Ids[doomedIdx]!
+    const s2 = await indexedDbStore(name)
+    let deleted = false
+    const res2 = await s2.pruneStale(
+      async () => book,
+      'stockfish-19-lite-single',
+      (done) => {
+        if (done === 1 && !deleted) {
+          deleted = true
+          void s2.deleteReview(doomedV5Id)
+        }
+      },
+    )
+    // Only the remaining (non-deleted) reviews are rebuilt on the second start.
+    expect(res2.rebuilt).toBe(midV5.length - 1)
+    expect(await s2.getReview(doomedV5Id)).toBeUndefined()
+    expect(await s2.getReview(doomedV6Id)).toBeUndefined()
+    expect(await s2.resolveId(doomedV5Id)).toBe(doomedV5Id)
+
+    // Both halves (first batch and second batch) work via old links and puzzles.
+    for (let i = 0; i < 15; i++) {
+      if (i === doomedIdx) continue
+      expect(await s2.resolveId(seededIds[i]!)).toBe(expectedV6Ids[i])
+      expect((await s2.getReview(expectedV6Ids[i]!))?.review.schemaVersion).toBe(ANALYSIS_VERSION)
+      const p = (await s2.allPuzzles()).find((x) => x.id === `p-${i}`)
+      expect(p?.gameId).toBe(expectedV6Ids[i])
+      expect(p?.progress.attempts).toBe(i)
+    }
+  })
+
+  it('keeps an unrebuildable v5 review readable instead of pruning it, while still pruning pre-v4 reviews', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const bookData = JSON.parse(
+      readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+    ) as BookData
+    const book = createBook(bookData)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      for (const store of [memoryStore(), await indexedDbStore(`unrebuildable-${Math.random()}`)]) {
+        // Corrupt PGN makes rebuildReview throw, but schemaVersion is 5 (not pre-v4).
+        const broken: StoredReview = {
+          id: 'broken-v5',
+          pgn: 'not a valid pgn at all %%%%',
+          review: sample.review,
+          summary: summarize(sample.review),
+          createdAt: 10,
+        }
+        const good: StoredReview = {
+          id: sample.id,
+          pgn: sample.pgn,
+          review: sample.review,
+          summary: summarize(sample.review),
+          createdAt: 11,
+        }
+        await store.putReview(broken)
+        await store.putReview(good)
+        await store.putReview(stored('pre-v4', review([50], { schemaVersion: MIN_REBUILD_VERSION - 1 })))
+        await store.putPuzzles([{ ...puzzle('p-broken', 1), gameId: 'broken-v5' }])
+
+        const res = await store.pruneStale(async () => book, 'stockfish-19-lite-single')
+        expect(res).toEqual({ rebuilt: 1, pruned: 1 })
+        // Pre-v4 review is pruned.
+        expect(await store.getReview('pre-v4')).toBeUndefined()
+        // Good v5 review is rebuilt to v6.
+        const v6Id = await reviewKey(sample.pgn, sample.review.settings)
+        expect((await store.getReview(v6Id))?.review.schemaVersion).toBe(ANALYSIS_VERSION)
+        // Unrebuildable v5 review stays readable with its puzzle untouched.
+        expect((await store.getReview('broken-v5'))?.review.schemaVersion).toBe(5)
+        expect((await store.allMeta()).some((m) => m.id === 'broken-v5')).toBe(true)
+        expect((await store.allPuzzles())[0]?.gameId).toBe('broken-v5')
+      }
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('skips an unreadable stored request instead of stopping the upgrade', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const bookData = JSON.parse(
+      readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+    ) as BookData
+    const book = createBook(bookData)
+
+    const goodReqPgn = '1. e4 e5 2. Nf3 *'
+    const oldGoodReqId = await reviewKey(goodReqPgn, settingsFor('quick', 'stockfish-19-lite-single'), 5)
+    const newGoodReqId = await reviewKey(goodReqPgn, settingsFor('quick', 'stockfish-19-lite-single'))
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      for (const store of [memoryStore(), await indexedDbStore(`bad-req-${Math.random()}`)]) {
+        await store.putReview({
+          id: sample.id,
+          pgn: sample.pgn,
+          review: sample.review,
+          summary: summarize(sample.review),
+          createdAt: 1,
+        })
+        // Malformed request without a pgn string (would make reviewKey throw if not handled per-request).
+        await store.putRequest({
+          id: 'bad-req',
+          pgn: undefined as unknown as string,
+          preset: 'quick',
+          engine: 'stockfish-19-lite-single',
+          createdAt: 2,
+        })
+        await store.putRequest({
+          id: oldGoodReqId,
+          pgn: goodReqPgn,
+          preset: 'quick',
+          engine: 'stockfish-19-lite-single',
+          createdAt: 3,
+        })
+
+        const res = await store.pruneStale(async () => book, 'stockfish-19-lite-single')
+        expect(res).toEqual({ rebuilt: 1, pruned: 0 })
+        const v6Id = await reviewKey(sample.pgn, sample.review.settings)
+        expect((await store.getReview(v6Id))?.review.schemaVersion).toBe(ANALYSIS_VERSION)
+        expect((await store.getRequest(newGoodReqId))?.pgn).toBe(goodReqPgn)
+        expect(await store.getRequest(oldGoodReqId)).toBeUndefined()
+      }
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })

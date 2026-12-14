@@ -3,7 +3,7 @@ import { Component, Suspense, lazy, useEffect, useState, useSyncExternalStore, t
 import { AppHeader } from './AppHeader'
 import { Home } from './Home'
 import { applyUpdate, useUpdateReady } from './offline'
-import { getUpgradeProgress, onUpgradeProgress } from './services'
+import { getStoreBanner, onStoreBanner } from './services'
 
 // Every secondary route is loaded only when opened so the landing page stays small.
 const ReviewPage = lazy(() => import('./Review').then((m) => ({ default: m.ReviewPage })))
@@ -108,7 +108,7 @@ function trainFocus(hash: string): {
 
 export function App() {
   const [hash, setHash] = useState(location.hash)
-  const upgrading = useSyncExternalStore(onUpgradeProgress, getUpgradeProgress)
+  const storeBanner = useSyncExternalStore(onStoreBanner, getStoreBanner)
   useEffect(() => {
     const on = () => setHash(location.hash)
     addEventListener('hashchange', on)
@@ -120,9 +120,22 @@ export function App() {
   const share = parseShare(hash)
   return (
     <>
-      {upgrading && (
+      {storeBanner?.kind === 'blocked' && (
         <p className="update" role="status">
-          Updating saved reviews ({upgrading.done} of {upgrading.total})…
+          Close other chessreview tabs to finish updating.
+        </p>
+      )}
+      {storeBanner?.kind === 'upgrading' && (
+        <p className="update" role="status">
+          Updating saved reviews ({storeBanner.done} of {storeBanner.total})…
+        </p>
+      )}
+      {storeBanner?.kind === 'outdated' && (
+        <p className="update" role="status">
+          This tab was updated in another window.{' '}
+          <button className="ghost" onClick={() => location.reload()}>
+            Reload
+          </button>
         </p>
       )}
       {updateReady && (
