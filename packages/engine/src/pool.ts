@@ -97,12 +97,24 @@ export class EnginePool implements Engine {
     engine.analyse(task.req, task.signal).then(
       (r) => {
         this.busy--
+        this.failures = 0
+        if (this.disposed) {
+          engine.dispose()
+          task.resolve(r)
+          return
+        }
         this.idle.push(engine)
         task.resolve(r)
         this.pump()
       },
       (err) => {
         this.busy--
+        if (this.disposed) {
+          this.all.delete(engine)
+          engine.dispose()
+          task.reject(err)
+          return
+        }
         if (err instanceof AnalysisAborted) {
           this.idle.push(engine)
           task.reject(err)

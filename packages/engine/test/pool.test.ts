@@ -175,6 +175,45 @@ describe('EnginePool', () => {
     await expect(pool.analyse(req(4))).rejects.toThrow(/disposed/)
   })
 
+  it('settles an in-flight search that fails during dispose instead of hanging forever', async () => {
+    let failSearch!: (err: Error) => void
+    const create = async (): Promise<PoolEngine> => ({
+      analyse: () =>
+        new Promise((_, reject) => {
+          failSearch = reject
+        }),
+      dispose: () => failSearch?.(new EngineError('engine disposed')),
+    })
+    const pool = new EnginePool(create, 1)
+    const inflight = pool.analyse(req(1))
+    await tick(5)
+    pool.dispose()
+    const outcome = await Promise.race([
+      inflight.then(
+        () => 'resolved',
+        (err) => (err instanceof EngineError ? 'engine-error' : 'other-error'),
+      ),
+      tick(50).then(() => 'hung'),
+    ])
+    expect(outcome).toBe('engine-error')
+  })
+
+  it('resets the consecutive failure count after successful searches so later crashes still retry', async () => {
+    let calls = 0
+    const create = async (): Promise<PoolEngine> => ({
+      analyse: async (r) => {
+        if (++calls % 2 === 1) throw new EngineError(`crash ${calls}`)
+        return result(r.nodes)
+      },
+      dispose: () => undefined,
+    })
+    const pool = new EnginePool(create, 2, 3)
+    // Four isolated crashes separated by healthy searches: without resetting failures on success, the 3rd crash exhausts maxFailures.
+    for (let i = 1; i <= 4; i++) {
+      await expect(pool.analyse(req(i))).resolves.toMatchObject({ nodes: i })
+    }
+  })
+
   it('rejects an invalid size', () => {
     expect(() => new EnginePool(async () => ({ analyse: async () => result(0), dispose() {} }), 0)).toThrow(
       RangeError,

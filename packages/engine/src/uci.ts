@@ -179,6 +179,10 @@ export class UciEngine implements Engine {
   }
 
   dispose(): void {
+    if (!this.dead) {
+      this.dead = new Error('engine disposed')
+      this.lines.emit('')
+    }
     for (const u of this.unsubscribe) u()
     this.transport.terminate()
   }
