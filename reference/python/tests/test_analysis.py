@@ -109,3 +109,36 @@ def test_great_is_not_given_for_taking_back():
     assert label_of_last("1. e4 d5 2. exd5 Nf6 3. Nc3 Nxd5 4. Nxd5 Qxd5 *") == "Best"
     # The same engine verdict on a move that is not a recapture still earns Great.
     assert label_of_last("1. e4 d5 2. exd5 Nf6 3. Nc3 Nxd5 4. Nxd5 Qd6 *") == "Great"
+
+
+def test_miss_requires_staying_at_least_even_for_both_colours():
+    def second_move_label(pgn, cps):
+        game, positions, played = load_game(pgn)
+        # Non-best moves so loss is measured from cps.
+        infos = [{"cp": cp, "mate": None, "best": None, "second_cp": None} for cp in cps]
+        return build_review(game, positions, played, infos).moves[1].label
+
+    # Black to move after White blunders (0 -> -300, White loses ~25%):
+    # - Black drops from -300 to -100 (win_after > 50) -> Miss
+    assert second_move_label("1. e4 e5 *", [0, -300, -100]) == "Miss"
+    # - Black drops from -300 to 0 (win_after == 50 exact boundary) -> Miss
+    assert second_move_label("1. e4 e5 *", [0, -300, 0]) == "Miss"
+    # - Black drops from -200 to +100 (loss ~27% -> Blunder, win_after < 50) -> Blunder
+    assert second_move_label("1. e4 e5 *", [0, -200, 100]) == "Blunder"
+    # - Black drops from -150 to +50 (loss ~18% -> Mistake, win_after < 50) -> Mistake
+    assert second_move_label("1. e4 e5 *", [0, -150, 50]) == "Mistake"
+
+    # White to move after Black blunders on move 2 (0 -> +300, Black loses ~25%):
+    def third_move_label(cps):
+        game, positions, played = load_game("1. e4 e5 2. Nf3 *")
+        infos = [{"cp": cp, "mate": None, "best": None, "second_cp": None} for cp in cps]
+        return build_review(game, positions, played, infos).moves[2].label
+
+    # - White stays > 50 -> Miss
+    assert third_move_label([0, 0, 300, 100]) == "Miss"
+    # - White lands on exact 50% (cp == 0) -> Miss
+    assert third_move_label([0, 0, 300, 0]) == "Miss"
+    # - White drops below 50% with Mistake loss -> Mistake
+    assert third_move_label([0, 0, 150, -50]) == "Mistake"
+    # - White drops below 50% with Blunder loss -> Blunder
+    assert third_move_label([0, 0, 200, -100]) == "Blunder"

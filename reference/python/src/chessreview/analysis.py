@@ -10,7 +10,7 @@ Move labels, in the order shown to the user:
   Book        a known opening position (Lichess chess-openings, CC0)
   Best / Excellent / Good / Inaccuracy / Mistake / Blunder
               by win-chance lost: 0 (engine's choice), <=2, <=5, <=10, <=20, more
-  Miss        a mistake-sized loss right after the opponent made one: the chance was given, not taken
+  Miss        a mistake-sized loss right after the opponent made one, while staying at least even: the chance was given, not taken
 """
 import io
 import math
@@ -415,7 +415,7 @@ def build_review(
             and not (i > 0 and is_recapture(positions[i - 1], played[i - 1], pos, mv))
         ):
             label = "Great"
-        elif label in ("Mistake", "Blunder") and prev_loss >= 10 and w_before >= 50:
+        elif label in ("Mistake", "Blunder") and prev_loss >= 10 and w_before >= 50 and w_after >= 50:
             label = "Miss"
 
         phase_floor = max(phase_floor, PHASES.index(game_phase(pos)))
