@@ -112,6 +112,12 @@ describe('JSON export and import', () => {
     await expect(
       importJson(exportJson(oldId, pgn, { ...oldReview, moves: badMoves }), async () => book),
     ).rejects.toBeInstanceOf(ReviewFileError)
+    // A network failure loading the opening book must not be blamed on the file.
+    await expect(
+      importJson(text, async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    ).rejects.toThrow(TypeError)
   })
 
   it('refuses files that are not reviews, or not this version, with a reason', async () => {
