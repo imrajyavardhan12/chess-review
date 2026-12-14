@@ -72,9 +72,10 @@ test('reviews a pasted PGN with no network, once the app has been opened', async
 
     // Requests to other origins are not answered from the cache: chess.com still needs the network.
     await page.goto(server.url)
+    await context.setOffline(true)
     await page.getByLabel('chess.com username').fill('someone')
     await page.getByRole('button', { name: 'Load games' }).click()
-    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByRole('alert')).toContainText('Couldn’t reach chess.com')
   } finally {
     await server.stop()
   }
