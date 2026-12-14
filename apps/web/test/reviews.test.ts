@@ -1,14 +1,19 @@
+import 'fake-indexeddb/auto'
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ANALYSIS_VERSION,
   InvalidPgnError,
   createBook,
   emptyBook,
+  exportBackup,
   freshProgress,
+  importBackup,
+  importJson,
   legalUci,
   parseGame,
   reviewKey,
+  settingsFor,
   type BookData,
   type AnalyseRequest,
   type PuzzleRecord,
@@ -18,7 +23,7 @@ import { EngineError, type PoolEngine } from '@chessreview/engine'
 import { EngineHost } from '../src/services/engine-host'
 import { EngineNotInstalled } from '../src/services/full-engine'
 import { ReviewService, type JobState } from '../src/services/reviews'
-import { memoryStore, type ReviewStore } from '../src/services/storage'
+import { indexedDbStore, memoryStore, openStore, type ReviewStore } from '../src/services/storage'
 
 const PGN = '[White "Ann"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0'
 
@@ -747,5 +752,115 @@ describe('ReviewService', () => {
 
     await service.deleteReview(v6Id)
     expect(await service.open(sample.id)).toEqual({ status: 'missing' })
+  })
+
+  it('records old-to-new aliases when restoring a v5 backup or importing a single v5 review file', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; reviewJson: string; review: Review }
+    const book = createBook(
+      JSON.parse(
+        readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+      ) as BookData,
+    )
+    const v6Id = await reviewKey(sample.pgn, sample.review.settings)
+    const backupText = exportBackup(
+      [{ id: sample.id, pgn: sample.pgn, review: sample.review, createdAt: 100 }],
+      [],
+      '2026-12-01T00:00:00.000Z',
+    )
+
+    for (const makeStore of [
+      () => Promise.resolve(memoryStore()),
+      () => indexedDbStore(`alias-restore-${Math.random()}`),
+    ]) {
+      // Path A: restoring a v5 device backup.
+      const storeA = await makeStore()
+      const serviceA = new ReviewService({
+        store: storeA,
+        engine: async () => {
+          throw new Error('engine should not run')
+        },
+        loadBook: async () => book,
+        engineId: sample.review.settings.engine,
+      })
+      const restored = await serviceA.restoreDeviceBackup(backupText)
+      expect(restored.rebuiltReviews).toBe(1)
+      const openedFromBackup = await serviceA.open(sample.id)
+      expect(openedFromBackup.status).toBe('done')
+      expect((await serviceA.stored(sample.id))?.id).toBe(v6Id)
+      await serviceA.deleteReview(v6Id)
+      expect(await serviceA.open(sample.id)).toEqual({ status: 'missing' })
+
+      // Path B: importing a single v5 review file.
+      const storeB = await makeStore()
+      const serviceB = new ReviewService({
+        store: storeB,
+        engine: async () => {
+          throw new Error('engine should not run')
+        },
+        loadBook: async () => book,
+        engineId: sample.review.settings.engine,
+      })
+      const imported = await importJson(sample.reviewJson, async () => book)
+      await serviceB.importReview(imported.id, imported.pgn, imported.review, imported.previousId)
+      const openedFromFile = await serviceB.open(sample.id)
+      expect(openedFromFile.status).toBe('done')
+      expect((await serviceB.stored(sample.id))?.id).toBe(v6Id)
+      await serviceB.deleteReview(v6Id)
+      expect(await serviceB.open(sample.id)).toEqual({ status: 'missing' })
+    }
+  })
+
+  it('resumes a v5 pending request under its v6 id even when opening book load fails on startup', async () => {
+    const reqPgn = PGN
+    const oldReqId = await reviewKey(reqPgn, settingsFor('quick', 'fake'), 5)
+    const newReqId = await reviewKey(reqPgn, settingsFor('quick', 'fake'))
+    const dbName = `resume-book-fail-${Math.random()}`
+
+    const seed = await indexedDbStore(dbName)
+    await seed.putRequest({
+      id: oldReqId,
+      pgn: reqPgn,
+      preset: 'quick',
+      engine: 'fake',
+      createdAt: 10,
+    })
+
+    // Seed a v5 review alongside the request so openStore attempts to load the book (and fails).
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    await seed.putReview({
+      id: sample.id,
+      pgn: sample.pgn,
+      review: sample.review,
+      summary: { accuracy: sample.review.accuracy, spark: sample.review.winSeries },
+      createdAt: 5,
+    })
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const store = await openStore(
+        async () => {
+          throw new TypeError('Failed to fetch')
+        },
+        { dbName, defaultEngineId: 'fake' },
+      )
+      const { make } = setup()
+      const service = make(store)
+      await service.resumePending()
+      const done = await finish(service, newReqId)
+      expect(done.status).toBe('done')
+
+      // Saved under the v6 id (not the v5 id), findable by game list and valid in a backup.
+      expect((await store.getReview(newReqId))?.review.schemaVersion).toBe(ANALYSIS_VERSION)
+      expect(await store.getReview(oldReqId)).toBeUndefined()
+      const backup = await service.exportDeviceBackup()
+      const parsed = await importBackup(backup)
+      expect(parsed.reviews.some((r) => r.id === newReqId)).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

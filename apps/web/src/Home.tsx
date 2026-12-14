@@ -319,9 +319,9 @@ export function Home() {
   async function importFile(file: File) {
     setOpenError('')
     try {
-      const { id, pgn, review } = await importJson(await file.text(), loadBook)
+      const { id, pgn, review, previousId } = await importJson(await file.text(), loadBook)
       const service = await getReviewService()
-      await service.importReview(id, pgn, review)
+      await service.importReview(id, pgn, review, previousId)
       openReview(id, null)
     } catch (e) {
       setOpenError(messageOf(e))

@@ -1,4 +1,4 @@
-import { openDB, type DBSchema } from 'idb'
+import { openDB, type DBSchema, type IDBPObjectStore, type StoreNames } from 'idb'
 import {
   ANALYSIS_VERSION,
   MIN_REBUILD_VERSION,
@@ -81,37 +81,49 @@ interface RebuiltEntry {
   next: StoredReview
 }
 
+interface MigrationScan {
+  toPrune: string[]
+  toRebuild: StoredReview[]
+  currentReviewIds: Set<string>
+  requests: StoredRequest[]
+}
+
 interface MigrationBackend {
-  readAll(): Promise<{ reviews: StoredReview[]; requests: StoredRequest[] }>
+  scan(canRebuild: boolean): Promise<MigrationScan>
   hasMatchingPuzzles(oldIds: ReadonlySet<string>): Promise<boolean>
-  commitPruneAndRequests(
-    toPrune: readonly string[],
+  commitRequests(
     requestsToRekey: readonly PlannedRequest[],
     currentReviewIds: ReadonlySet<string>,
   ): Promise<void>
+  commitPrune(toPrune: readonly string[]): Promise<void>
   commitRebuildBatch(
     entries: readonly RebuiltEntry[],
     explain: ((review: Review, moveIndex: number) => Explanation | null) | undefined,
   ): Promise<number>
 }
 
-function classifyStoredReviews(
-  reviews: readonly StoredReview[],
-  canRebuild: boolean,
-): { toPrune: string[]; toRebuild: StoredReview[]; currentReviewIds: Set<string> } {
-  const toPrune: string[] = []
-  const toRebuild: StoredReview[] = []
-  const currentReviewIds = new Set<string>()
-  for (const r of reviews) {
-    const v = r.review.schemaVersion
-    if (v === ANALYSIS_VERSION) {
-      currentReviewIds.add(r.id)
-      continue
-    }
-    if (canRebuild && v >= MIN_REBUILD_VERSION && v < ANALYSIS_VERSION) toRebuild.push(r)
-    else toPrune.push(r.id)
+function classifyReview(r: StoredReview, canRebuild: boolean): 'current' | 'rebuild' | 'prune' {
+  const v = r.review.schemaVersion
+  if (v === ANALYSIS_VERSION) return 'current'
+  return canRebuild && v >= MIN_REBUILD_VERSION && v < ANALYSIS_VERSION ? 'rebuild' : 'prune'
+}
+
+function normalizeAliases(raw?: Readonly<Record<string, string>>): Map<string, string> {
+  const out = new Map<string, string>()
+  if (!raw) return out
+  for (const [from, to] of Object.entries(raw)) {
+    if (from && to && from !== to) out.set(from, to)
   }
-  return { toPrune, toRebuild, currentReviewIds }
+  return out
+}
+
+function recordAliasesMemory(aliases: Map<string, string>, incoming: ReadonlyMap<string, string>): void {
+  if (incoming.size === 0) return
+  for (const [from, to] of aliases) {
+    const chained = incoming.get(to)
+    if (chained) aliases.set(from, chained)
+  }
+  for (const [oldId, newId] of incoming) aliases.set(oldId, newId)
 }
 
 async function planRequestRekeys(
@@ -149,18 +161,21 @@ async function runMigration(
   onProgress: ((done: number, total: number) => void) | undefined,
   yieldBetweenBatches: boolean,
 ): Promise<{ rebuilt: number; pruned: number }> {
-  const { reviews, requests } = await backend.readAll()
-  const { toPrune, toRebuild, currentReviewIds } = classifyStoredReviews(reviews, Boolean(loadBook))
+  const { toPrune, toRebuild, currentReviewIds, requests } = await backend.scan(Boolean(loadBook))
   const requestsToRekey = await planRequestRekeys(requests, defaultEngineId)
-  if (toPrune.length === 0 && toRebuild.length === 0 && requestsToRekey.length === 0) {
+  // Re-key pending requests before loading the opening book so resumed jobs save under current ids even if the book fetch fails.
+  if (requestsToRekey.length > 0) {
+    await backend.commitRequests(requestsToRekey, currentReviewIds)
+  }
+  if (toPrune.length === 0 && toRebuild.length === 0) {
     return { rebuilt: 0, pruned: 0 }
   }
 
-  // Load the opening book before mutating anything so a failed fetch leaves storage untouched.
+  // Load the opening book before pruning or rebuilding reviews so a failed fetch leaves stored reviews untouched.
   const book = toRebuild.length > 0 ? await loadBook!() : undefined
 
-  if (toPrune.length > 0 || requestsToRekey.length > 0) {
-    await backend.commitPruneAndRequests(toPrune, requestsToRekey, currentReviewIds)
+  if (toPrune.length > 0) {
+    await backend.commitPrune(toPrune)
   }
 
   let rebuilt = 0
@@ -200,8 +215,15 @@ async function runMigration(
       if (batchEntries.length > 0) {
         const batchOldIds = new Set(batchEntries.filter((e) => e.oldId !== e.next.id).map((e) => e.oldId))
         if (!explainLoaded && batchOldIds.size > 0 && (await backend.hasMatchingPuzzles(batchOldIds))) {
-          explain = (await import('./puzzles')).explainReviewMove
           explainLoaded = true
+          try {
+            explain = (await import('./puzzles')).explainReviewMove
+          } catch (e) {
+            console.warn(
+              'Could not load tactic explainer during upgrade; keeping reviews without refreshed tactics.',
+              e,
+            )
+          }
         }
         rebuilt += await backend.commitRebuildBatch(batchEntries, explain)
       }
@@ -216,8 +238,8 @@ async function runMigration(
 
 export interface ReviewStore {
   getReview(id: string): Promise<StoredReview | undefined>
-  putReview(r: StoredReview): Promise<void>
-  putReviews(rs: readonly StoredReview[]): Promise<void>
+  putReview(r: StoredReview, aliases?: Readonly<Record<string, string>>): Promise<void>
+  putReviews(rs: readonly StoredReview[], aliases?: Readonly<Record<string, string>>): Promise<void>
   deleteReview(id: string): Promise<void>
   summaries(ids: readonly string[]): Promise<Map<string, Summary>>
   /** Lightweight metadata for every stored review (no FENs, PGNs or engine lines). */
@@ -234,8 +256,8 @@ export interface ReviewStore {
   /**
    * Upgrades stale reviews in place when `loadBook` is provided and `schemaVersion >= MIN_REBUILD_VERSION`,
    * re-keying `reviews`, `meta`, `requests`, matching puzzle `gameId`s (and labels/tactics), and
-   * recording old -> new id aliases with zero engine runs. Reviews that cannot be rebuilt (pre-v4,
-   * future versions, or corrupt) are pruned.
+   * recording old -> new id aliases with zero engine runs. Pre-v4 reviews (which lack engine lines)
+   * and future versions are pruned; an individual v4+ review that cannot be rebuilt is logged and kept readable.
    */
   pruneStale(
     loadBook?: () => Promise<OpeningBook>,
@@ -281,15 +303,17 @@ export function memoryStore(maxEvals = MAX_CACHED_EVALS): ReviewStore {
   const aliases = new Map<string, string>()
   return {
     getReview: async (id) => reviews.get(id),
-    putReview: async (r) => {
+    putReview: async (r, rawAliases) => {
       reviews.set(r.id, r)
       meta.set(r.id, metaOf(r))
+      recordAliasesMemory(aliases, normalizeAliases(rawAliases))
     },
-    putReviews: async (rs) => {
+    putReviews: async (rs, rawAliases) => {
       for (const r of rs) {
         reviews.set(r.id, r)
         meta.set(r.id, metaOf(r))
       }
+      recordAliasesMemory(aliases, normalizeAliases(rawAliases))
     },
     deleteReview: async (id) => {
       reviews.delete(id)
@@ -310,17 +334,21 @@ export function memoryStore(maxEvals = MAX_CACHED_EVALS): ReviewStore {
     pruneStale: (loadBook, defaultEngineId, onProgress) =>
       runMigration(
         {
-          readAll: async () => ({ reviews: [...reviews.values()], requests: [...requests.values()] }),
+          scan: async (canRebuild) => {
+            const toPrune: string[] = []
+            const toRebuild: StoredReview[] = []
+            const currentReviewIds = new Set<string>()
+            for (const r of reviews.values()) {
+              const bucket = classifyReview(r, canRebuild)
+              if (bucket === 'current') currentReviewIds.add(r.id)
+              else if (bucket === 'rebuild') toRebuild.push(r)
+              else toPrune.push(r.id)
+            }
+            return { toPrune, toRebuild, currentReviewIds, requests: [...requests.values()] }
+          },
           hasMatchingPuzzles: async (oldIds) =>
             [...puzzles.values()].some((p) => p.puzzle !== null && oldIds.has(p.gameId)),
-          commitPruneAndRequests: async (toPrune, requestsToRekey, currentReviewIds) => {
-            for (const id of toPrune) {
-              reviews.delete(id)
-              meta.delete(id)
-              for (const [from, to] of aliases) {
-                if (from === id || to === id) aliases.delete(from)
-              }
-            }
+          commitRequests: async (requestsToRekey, currentReviewIds) => {
             const reqMap = new Map<string, string>()
             for (const { oldId, next } of requestsToRekey) {
               if (!requests.has(oldId)) continue
@@ -328,12 +356,15 @@ export function memoryStore(maxEvals = MAX_CACHED_EVALS): ReviewStore {
               if (!currentReviewIds.has(next.id) && !reviews.has(next.id)) requests.set(next.id, next)
               reqMap.set(oldId, next.id)
             }
-            if (reqMap.size > 0) {
+            recordAliasesMemory(aliases, reqMap)
+          },
+          commitPrune: async (toPrune) => {
+            for (const id of toPrune) {
+              reviews.delete(id)
+              meta.delete(id)
               for (const [from, to] of aliases) {
-                const chained = reqMap.get(to)
-                if (chained) aliases.set(from, chained)
+                if (from === id || to === id) aliases.delete(from)
               }
-              for (const [oldId, newId] of reqMap) aliases.set(oldId, newId)
             }
           },
           commitRebuildBatch: async (entries, explain) => {
@@ -353,11 +384,7 @@ export function memoryStore(maxEvals = MAX_CACHED_EVALS): ReviewStore {
               committed++
             }
             if (committedMap.size > 0) {
-              for (const [from, to] of aliases) {
-                const chained = committedMap.get(to)
-                if (chained) aliases.set(from, chained)
-              }
-              for (const [oldId, newId] of committedMap) aliases.set(oldId, newId)
+              recordAliasesMemory(aliases, committedMap)
               for (const [pid, p] of puzzles) {
                 const nextGameId = committedMap.get(p.gameId)
                 if (nextGameId) {
@@ -412,6 +439,18 @@ interface Schema extends DBSchema {
   puzzles: { key: string; value: PuzzleRecord }
   evals: { key: string; value: CachedEval; indexes: { 'by-at': number } }
   aliases: { key: string; value: { from: string; to: string } }
+}
+
+async function writeAliasesIdb<T extends StoreNames<Schema>>(
+  aliasStore: IDBPObjectStore<Schema, T[], 'aliases', 'readwrite'>,
+  incoming: ReadonlyMap<string, string>,
+): Promise<void> {
+  if (incoming.size === 0) return
+  for (let c = await aliasStore.openCursor(); c; c = await c.continue()) {
+    const chained = incoming.get(c.value.to)
+    if (chained) void c.update({ from: c.value.from, to: chained })
+  }
+  for (const [oldId, newId] of incoming) void aliasStore.put({ from: oldId, to: newId })
 }
 
 export interface DbLifecycleHooks {
@@ -471,22 +510,44 @@ export async function indexedDbStore(
   await Promise.all(pending)
   return {
     getReview: (id) => db.get('reviews', id),
-    putReview: async (r) => {
-      const tx = db.transaction(['reviews', 'meta'], 'readwrite')
-      void tx.objectStore('reviews').put(r)
-      void tx.objectStore('meta').put(metaOf(r))
-      await tx.done
-    },
-    putReviews: async (rs) => {
-      if (rs.length === 0) return
-      const tx = db.transaction(['reviews', 'meta'], 'readwrite')
-      const revs = tx.objectStore('reviews')
-      const metas = tx.objectStore('meta')
-      for (const r of rs) {
-        void revs.put(r)
-        void metas.put(metaOf(r))
+    putReview: async (r, rawAliases) => {
+      const incoming = normalizeAliases(rawAliases)
+      if (incoming.size > 0) {
+        const tx = db.transaction(['reviews', 'meta', 'aliases'], 'readwrite')
+        void tx.objectStore('reviews').put(r)
+        void tx.objectStore('meta').put(metaOf(r))
+        await writeAliasesIdb(tx.objectStore('aliases'), incoming)
+        await tx.done
+      } else {
+        const tx = db.transaction(['reviews', 'meta'], 'readwrite')
+        void tx.objectStore('reviews').put(r)
+        void tx.objectStore('meta').put(metaOf(r))
+        await tx.done
       }
-      await tx.done
+    },
+    putReviews: async (rs, rawAliases) => {
+      const incoming = normalizeAliases(rawAliases)
+      if (rs.length === 0 && incoming.size === 0) return
+      if (incoming.size > 0) {
+        const tx = db.transaction(['reviews', 'meta', 'aliases'], 'readwrite')
+        const revs = tx.objectStore('reviews')
+        const metas = tx.objectStore('meta')
+        for (const r of rs) {
+          void revs.put(r)
+          void metas.put(metaOf(r))
+        }
+        await writeAliasesIdb(tx.objectStore('aliases'), incoming)
+        await tx.done
+      } else {
+        const tx = db.transaction(['reviews', 'meta'], 'readwrite')
+        const revs = tx.objectStore('reviews')
+        const metas = tx.objectStore('meta')
+        for (const r of rs) {
+          void revs.put(r)
+          void metas.put(metaOf(r))
+        }
+        await tx.done
+      }
     },
     deleteReview: async (id) => {
       const tx = db.transaction(['reviews', 'meta', 'aliases'], 'readwrite')
@@ -517,23 +578,29 @@ export async function indexedDbStore(
     pruneStale: (loadBook, defaultEngineId, onProgress) =>
       runMigration(
         {
-          readAll: async () => ({
-            reviews: await db.getAll('reviews'),
-            requests: await db.getAll('requests'),
-          }),
+          scan: async (canRebuild) => {
+            const toPrune: string[] = []
+            const toRebuild: StoredReview[] = []
+            const currentReviewIds = new Set<string>()
+            const tx = db.transaction(['reviews', 'requests'], 'readonly')
+            // Stream via cursor so current-version review blobs are not all held in memory on startup.
+            for (let c = await tx.objectStore('reviews').openCursor(); c; c = await c.continue()) {
+              const r = c.value
+              const bucket = classifyReview(r, canRebuild)
+              if (bucket === 'current') currentReviewIds.add(r.id)
+              else if (bucket === 'rebuild') toRebuild.push(r)
+              else toPrune.push(r.id)
+            }
+            const requests = await tx.objectStore('requests').getAll()
+            await tx.done
+            return { toPrune, toRebuild, currentReviewIds, requests }
+          },
           hasMatchingPuzzles: async (oldIds) =>
             (await db.getAll('puzzles')).some((p) => p.puzzle !== null && oldIds.has(p.gameId)),
-          commitPruneAndRequests: async (toPrune, requestsToRekey, currentReviewIds) => {
-            const tx = db.transaction(['reviews', 'meta', 'requests', 'aliases'], 'readwrite')
+          commitRequests: async (requestsToRekey, currentReviewIds) => {
+            const tx = db.transaction(['reviews', 'requests', 'aliases'], 'readwrite')
             const revs = tx.objectStore('reviews')
-            const metas = tx.objectStore('meta')
             const reqs = tx.objectStore('requests')
-            const aliasStore = tx.objectStore('aliases')
-            const prunedSet = new Set(toPrune)
-            for (const id of toPrune) {
-              void revs.delete(id)
-              void metas.delete(id)
-            }
             const reqMap = new Map<string, string>()
             for (const { oldId, next } of requestsToRekey) {
               if (!(await reqs.get(oldId))) continue
@@ -541,16 +608,21 @@ export async function indexedDbStore(
               if (!currentReviewIds.has(next.id) && !(await revs.get(next.id))) void reqs.put(next)
               reqMap.set(oldId, next.id)
             }
-            if (reqMap.size > 0 || prunedSet.size > 0) {
-              for (let c = await aliasStore.openCursor(); c; c = await c.continue()) {
-                if (prunedSet.has(c.value.from) || prunedSet.has(c.value.to)) {
-                  void c.delete()
-                } else {
-                  const chained = reqMap.get(c.value.to)
-                  if (chained) void c.update({ from: c.value.from, to: chained })
-                }
-              }
-              for (const [oldId, newId] of reqMap) void aliasStore.put({ from: oldId, to: newId })
+            if (reqMap.size > 0) await writeAliasesIdb(tx.objectStore('aliases'), reqMap)
+            await tx.done
+          },
+          commitPrune: async (toPrune) => {
+            const tx = db.transaction(['reviews', 'meta', 'aliases'], 'readwrite')
+            const revs = tx.objectStore('reviews')
+            const metas = tx.objectStore('meta')
+            const aliasStore = tx.objectStore('aliases')
+            const prunedSet = new Set(toPrune)
+            for (const id of toPrune) {
+              void revs.delete(id)
+              void metas.delete(id)
+            }
+            for (let c = await aliasStore.openCursor(); c; c = await c.continue()) {
+              if (prunedSet.has(c.value.from) || prunedSet.has(c.value.to)) void c.delete()
             }
             await tx.done
           },
@@ -558,7 +630,6 @@ export async function indexedDbStore(
             const tx = db.transaction(['reviews', 'meta', 'puzzles', 'aliases'], 'readwrite')
             const revs = tx.objectStore('reviews')
             const metas = tx.objectStore('meta')
-            const aliasStore = tx.objectStore('aliases')
             const committedMap = new Map<string, string>()
             const rebuiltByNewId = new Map<string, Review>()
             let committed = 0
@@ -576,11 +647,7 @@ export async function indexedDbStore(
               committed++
             }
             if (committedMap.size > 0) {
-              for (let c = await aliasStore.openCursor(); c; c = await c.continue()) {
-                const chained = committedMap.get(c.value.to)
-                if (chained) void c.update({ from: c.value.from, to: chained })
-              }
-              for (const [oldId, newId] of committedMap) void aliasStore.put({ from: oldId, to: newId })
+              await writeAliasesIdb(tx.objectStore('aliases'), committedMap)
               const puz = tx.objectStore('puzzles')
               for (let c = await puz.openCursor(); c; c = await c.continue()) {
                 const nextGameId = committedMap.get(c.value.gameId)
