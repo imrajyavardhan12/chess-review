@@ -495,11 +495,14 @@ export class ReviewService {
     const now = this.deps.now ?? Date.now
     let firstStepAt: number | null = null
     const run = async () => {
-      if (job.controller.signal.aborted || this.jobs.get(id) !== job) throw new AnalysisAborted()
+      if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
+        throw new AnalysisAborted()
       const settings = settingsFor(preset, engineId)
       const game = parseGame(pgn)
       const book = await this.deps.loadBook()
       const host = await this.deps.engine(engineId)
+      if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
+        throw new AnalysisAborted()
       const records = await host.use((engine) =>
         evaluatePositions(game, cachedEngine(engine, this.deps.store, engineId, settings.hashMb), settings, {
           signal: job.controller.signal,
@@ -515,8 +518,9 @@ export class ReviewService {
           },
         }),
       )
-      // An engine may finish a search that was already running when the user cancelled.
-      if (job.controller.signal.aborted || this.jobs.get(id) !== job) throw new AnalysisAborted()
+      // An engine may finish a search that was already running when the user cancelled or the page unloaded.
+      if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
+        throw new AnalysisAborted()
       const review = buildReview(game, records, book, settings)
       await this.deps.store.putReview({
         id,

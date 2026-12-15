@@ -882,4 +882,124 @@ describe('ReviewService', () => {
       errLog.mockRestore()
     }
   })
+
+  it('does not start queued jobs or spawn fresh workers after suspend on page unload', async () => {
+    const PGN2 = '[White "Cal"]\n[Black "Dan"]\n[Result "0-1"]\n\n1. d4 d5 2. c4 e6 0-1'
+    let firstStarted!: () => void
+    const onFirstStarted = new Promise<void>((r) => (firstStarted = r))
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((r) => (releaseFirst = r))
+
+    let createdWorkers = 0
+    const host = new EngineHost(async () => {
+      createdWorkers++
+      return {
+        async analyse(req) {
+          firstStarted()
+          await firstGate
+          if (createdWorkers === 1) throw new EngineError('engine disposed')
+          const best = legalUci(req.fen)[0] ?? null
+          return {
+            eval: { cp: 0, mate: null },
+            best,
+            pv: best ? [best] : [],
+            depth: req.depth,
+            nodes: req.nodes,
+          }
+        },
+        dispose() {
+          releaseFirst()
+        },
+      }
+    }, 1)
+
+    let engineFactoryCalls = 0
+    let hostUseCalls = 0
+    const origUse = host.use.bind(host)
+    host.use = (work) => {
+      hostUseCalls++
+      return origUse(work)
+    }
+
+    const store = memoryStore()
+    const service = new ReviewService({
+      store,
+      engine: async () => {
+        engineFactoryCalls++
+        return host
+      },
+      loadBook: async () => emptyBook,
+      engineId: 'fake',
+    })
+
+    const errLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const id1 = await service.start(PGN, 'quick')
+      const id2 = await service.start(PGN2, 'quick')
+      await onFirstStarted
+
+      // Simulate a real unload (pagehide persisted: false): suspend service and shut down engines.
+      service.suspend()
+      host.shutdown()
+      await new Promise((r) => setTimeout(r, 40))
+
+      // The second queued game must not request an engine, call host.use, or spawn a fresh worker.
+      expect(engineFactoryCalls).toBe(1)
+      expect(hostUseCalls).toBe(1)
+      expect(createdWorkers).toBe(1)
+      // Both pending requests stay in storage so the next load resumes them.
+      expect(await store.getRequest(id1)).toBeDefined()
+      expect(await store.getRequest(id2)).toBeDefined()
+      expect(errLog).not.toHaveBeenCalled()
+    } finally {
+      errLog.mockRestore()
+      host.shutdown()
+    }
+  })
+
+  it('aborts without calling host.use when suspend fires while awaiting loadBook', async () => {
+    let bookStarted!: () => void
+    const onBookStarted = new Promise<void>((r) => (bookStarted = r))
+    let releaseBook!: () => void
+    const bookGate = new Promise<void>((r) => (releaseBook = r))
+
+    let hostUseCalls = 0
+    const host = new EngineHost(async () => {
+      throw new Error('should not create worker')
+    }, 1)
+    const origUse = host.use.bind(host)
+    host.use = (work) => {
+      hostUseCalls++
+      return origUse(work)
+    }
+
+    const store = memoryStore()
+    const service = new ReviewService({
+      store,
+      engine: async () => host,
+      loadBook: async () => {
+        bookStarted()
+        await bookGate
+        return emptyBook
+      },
+      engineId: 'fake',
+    })
+
+    const errLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const id = await service.start(PGN, 'quick')
+      await onBookStarted
+      service.suspend()
+      host.shutdown()
+      releaseBook()
+      await new Promise((r) => setTimeout(r, 30))
+
+      expect(hostUseCalls).toBe(0)
+      expect(await store.getRequest(id)).toBeDefined()
+      expect(errLog).not.toHaveBeenCalled()
+    } finally {
+      errLog.mockRestore()
+      host.shutdown()
+    }
+  })
 })
