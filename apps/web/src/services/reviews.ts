@@ -214,11 +214,6 @@ export class ReviewService {
     this.unloading = true
   }
 
-  /** Re-enables normal error reporting if a page returns from bfcache. */
-  resume(): void {
-    this.unloading = false
-  }
-
   /** Cancels every running and waiting review. */
   cancelAll(): void {
     for (const { id } of this.active()) this.cancel(id)
