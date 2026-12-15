@@ -677,3 +677,23 @@ test('shows a banner while another tab blocks the v4 DB upgrade, finishes when i
   await tab3.close()
   await tab2.close()
 })
+
+test('finishes a running review after a persisted pagehide/pageshow (bfcache) transition', async ({
+  page,
+}) => {
+  const problems = watchForProblems(page)
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(OPERA)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.getByRole('status')).toContainText(/Step \d+ of \d+/)
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  })
+
+  await expect(page.locator('.review')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Morphy vs Duke of Brunswick')
+  expect(problems).toEqual([])
+})

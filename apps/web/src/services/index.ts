@@ -15,16 +15,11 @@ let live: LiveAnalysis | undefined
 const hosts = new Map<string, EngineHost>()
 
 if (typeof addEventListener === 'function') {
-  addEventListener('pagehide', () => {
+  addEventListener('pagehide', (e) => {
+    // A persisted pagehide enters bfcache with its workers intact; only a real unload should tear down engines.
+    if (e.persisted) return
     void service?.then((s) => s.suspend())
     for (const h of hosts.values()) h.shutdown()
-  })
-  addEventListener('pageshow', (e) => {
-    if (!e.persisted) return
-    void service?.then((s) => {
-      s.resume()
-      void s.resumePending()
-    })
   })
 }
 
