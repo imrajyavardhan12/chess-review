@@ -62,8 +62,9 @@ test('lists Lichess games and reviews them all in a queue that survives a reload
   expect(requests).toBe(1)
 
   await page.getByRole('button', { name: 'Review all 2 new games' }).click()
+  // Wait until workers have loaded WASM and completed several positions before reloading mid-batch.
   await expect(
-    page.getByRole('status').filter({ hasText: /Reviewing \d+ games?, one at a time:/ }),
+    page.getByRole('status').filter({ hasText: /Reviewing \d+ games?, one at a time: [2-9]\d*% through/ }),
   ).toBeVisible()
   await page.reload() // mid-batch: the queue picks up where it was
   await expect(page.locator('.gamerow .g-action')).toHaveText(['Open', 'Open'], { timeout: 90_000 })
