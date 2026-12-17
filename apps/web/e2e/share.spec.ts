@@ -63,6 +63,8 @@ test('shares a review in the URL fragment, opens on another device with zero eng
   expect(engineRequests).toEqual([])
 
   // Accessible in light and dark themes, and fits a 390 px phone without sideways scrolling.
+  // Disable CSS transitions so axe does not sample colours mid-fade during the 0.12 s theme switch.
+  await fresh.emulateMedia({ reducedMotion: 'reduce' })
   for (const theme of ['light', 'dark'] as const) {
     await fresh.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
     const axe = await new AxeBuilder({ page: fresh })
