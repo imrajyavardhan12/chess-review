@@ -697,3 +697,33 @@ test('finishes a running review after a persisted pagehide/pageshow (bfcache) tr
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Morphy vs Duke of Brunswick')
   expect(problems).toEqual([])
 })
+
+test('reloads and finishes a running review if pageshow fires after a non-persisted pagehide', async ({
+  page,
+}) => {
+  const problems = watchForProblems(page)
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(OPERA)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  // Wait for initial positions to complete so all workers have finished streaming WASM before triggering reload.
+  await expect(page.getByRole('status')).toContainText(/Step ([4-9]|[1-9]\d) of \d+/)
+
+  await page.evaluate(() => {
+    ;(window as unknown as { __beforeRevive?: boolean }).__beforeRevive = true
+  })
+
+  const reloaded = page.waitForEvent('load')
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }))
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))
+  })
+  await reloaded
+
+  expect(await page.evaluate(() => (window as unknown as { __beforeRevive?: boolean }).__beforeRevive)).toBe(
+    undefined,
+  )
+  await expect(page.locator('.review')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Morphy vs Duke of Brunswick')
+  expect(problems).toEqual([])
+})
