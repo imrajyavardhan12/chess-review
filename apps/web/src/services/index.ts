@@ -4,6 +4,7 @@ import { ENGINE_ID, createEngineHost, fullEngine } from './engine'
 import type { EngineHost } from './engine-host'
 import { cachedEngine } from './eval-cache'
 import { EngineNotInstalled, FULL_ENGINE_ID } from './full-engine'
+import { installPageLifecycle } from './lifecycle'
 import type { PuzzleService } from './puzzles'
 import { ReviewService } from './reviews'
 import { openStore, type ReviewStore } from './storage'
@@ -14,24 +15,13 @@ let puzzles: Promise<PuzzleService> | undefined
 let live: LiveAnalysis | undefined
 const hosts = new Map<string, EngineHost>()
 
-let suspended = false
-
 if (typeof addEventListener === 'function') {
-  addEventListener('pagehide', (e) => {
-    // A persisted pagehide enters bfcache with its workers intact; only a real unload should tear down engines.
-    if (e.persisted) return
-    suspended = true
-    void service?.then((s) => s.suspend())
-    for (const h of hosts.values()) h.shutdown()
-  })
-  addEventListener('pageshow', () => {
-    // Self-heal if a browser ever keeps the page alive after a non-persisted pagehide.
-    if (!suspended) return
-    suspended = false
-    void service?.then((s) => {
-      s.resume()
-      void s.resumePending()
-    })
+  installPageLifecycle(globalThis, {
+    unload: () => {
+      void service?.then((s) => s.suspend())
+      for (const h of hosts.values()) h.shutdown()
+    },
+    revive: () => location.reload(),
   })
 }
 
