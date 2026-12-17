@@ -1002,4 +1002,69 @@ describe('ReviewService', () => {
       host.shutdown()
     }
   })
+
+  it('recovers and finishes queued reviews when resume and resumePending run after a suspend and shutdown', async () => {
+    const PGN2 = '[White "Cal"]\n[Black "Dan"]\n[Result "0-1"]\n\n1. d4 d5 2. c4 e6 0-1'
+    let firstStarted!: () => void
+    const onFirstStarted = new Promise<void>((r) => (firstStarted = r))
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((r) => (releaseFirst = r))
+
+    let createdWorkers = 0
+    const host = new EngineHost(async () => {
+      const workerNum = ++createdWorkers
+      return {
+        async analyse(req) {
+          if (workerNum === 1) {
+            firstStarted()
+            await firstGate
+            throw new EngineError('engine disposed')
+          }
+          const best = legalUci(req.fen)[0] ?? null
+          return {
+            eval: { cp: 0, mate: null },
+            best,
+            pv: best ? [best] : [],
+            depth: req.depth,
+            nodes: req.nodes,
+          }
+        },
+        dispose() {
+          releaseFirst()
+        },
+      }
+    }, 1)
+
+    const store = memoryStore()
+    const service = new ReviewService({
+      store,
+      engine: async () => host,
+      loadBook: async () => emptyBook,
+      engineId: 'fake',
+    })
+
+    const errLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const id1 = await service.start(PGN, 'quick')
+      const id2 = await service.start(PGN2, 'quick')
+      await onFirstStarted
+
+      service.suspend()
+      host.shutdown()
+      await new Promise((r) => setTimeout(r, 40))
+
+      // If the page survives a non-persisted pagehide and later receives pageshow, resuming must finish both reviews.
+      service.resume()
+      await service.resumePending()
+      const [s1, s2] = await Promise.all([finish(service, id1), finish(service, id2)])
+      expect(s1.status).toBe('done')
+      expect(s2.status).toBe('done')
+      expect(await store.getRequest(id1)).toBeUndefined()
+      expect(await store.getRequest(id2)).toBeUndefined()
+      expect(errLog).not.toHaveBeenCalled()
+    } finally {
+      errLog.mockRestore()
+      host.shutdown()
+    }
+  })
 })

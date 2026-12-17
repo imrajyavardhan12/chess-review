@@ -14,12 +14,24 @@ let puzzles: Promise<PuzzleService> | undefined
 let live: LiveAnalysis | undefined
 const hosts = new Map<string, EngineHost>()
 
+let suspended = false
+
 if (typeof addEventListener === 'function') {
   addEventListener('pagehide', (e) => {
     // A persisted pagehide enters bfcache with its workers intact; only a real unload should tear down engines.
     if (e.persisted) return
+    suspended = true
     void service?.then((s) => s.suspend())
     for (const h of hosts.values()) h.shutdown()
+  })
+  addEventListener('pageshow', () => {
+    // Self-heal if a browser ever keeps the page alive after a non-persisted pagehide.
+    if (!suspended) return
+    suspended = false
+    void service?.then((s) => {
+      s.resume()
+      void s.resumePending()
+    })
   })
 }
 

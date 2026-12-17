@@ -214,6 +214,11 @@ export class ReviewService {
     this.unloading = true
   }
 
+  /** Re-enables review execution if a page survives a non-persisted pagehide and receives pageshow. */
+  resume(): void {
+    this.unloading = false
+  }
+
   /** Cancels every running and waiting review. */
   cancelAll(): void {
     for (const { id } of this.active()) this.cancel(id)
@@ -537,7 +542,10 @@ export class ReviewService {
       this.set(id, { status: 'done', review })
     }
     this.queue = this.queue.then(run).catch(async (e: unknown) => {
-      if (this.unloading) return
+      if (this.unloading) {
+        if (this.jobs.get(id) === job) this.jobs.delete(id)
+        return
+      }
       if (e instanceof AnalysisAborted) {
         if (this.jobs.get(id) === job) {
           await this.deps.store.deleteRequest(id)
