@@ -212,12 +212,13 @@ Re-reviewing the 100-game stratified subset (`20` games per rating band) separat
 - **Pattern:** `Brilliant` currently fires on `loss <= 2 && see <= -2 && wBefore < 90 && wAfter >= 45 && !promotion`. Because it never checks whether a non-sacrificial move is equally good, allows `0 < loss <= 2%`, and omits `!isRecapture`, it awards `Brilliant` to throwing away a full rook in a drawn endgame (`93... Re5 Kxe5`), routine trades in `85–90%` won positions where mundane moves win by the same margin, and recaptures.
 - **Frequency:**
   - **23 / 50 (46.0%) wrong** and **11 / 50 (22.0%) questionable** in the seeded sample (only **16 / 50 = 32.0% justified**).
-  - Full-engine alternative-move check across the 50 samples showed a razor-sharp split: **16 / 16 justified** Brilliants beat the best alternative by **`>= 7.1%` win chance**, whereas **23 / 23 wrong** Brilliants beat the best alternative by **`<= 2.9%`** (13 of them had `gapVsAlt <= 0%`, meaning another move was equal or strictly better!).
+  - Full-engine alternative-move check across the 50 samples showed **16 / 16 justified** Brilliants beat the best alternative by **`>= 7.1%` win chance**, whereas **23 / 23 wrong** Brilliants beat it by **`<= 2.9%`** (13 of them had `gapVsAlt <= 0%`, meaning another move was equal or strictly better). **Caveat (circularity):** because these verdicts were assigned with the best alternative and its win-chance gap in view, this split cannot validate a gap threshold on its own; it motivates testing a gap requirement rather than proving a specific cutoff.
   - Across all 123 Brilliants: **17 / 123 (13.8%)** were not even engine #1 (`loss > 0`); **7 / 123 (5.7%)** were recaptures (`isRecapture`); of the 57 in `[25%, 75%]` with a computed `gap`, **24 / 57 (42.1%)** had `gap < 5%` and **39 / 57 (68.4%)** had `gap < 10%`; **42 / 123 (34.1%)** occurred at `80% <= winBefore < 90%`.
 - **Example:** [B42 (`G4FegFwe#186`)](https://lichess.org/G4FegFwe#186) — `8/5k2/8/3N1r2/3K4/8/8/8 b - - 5 93`, `93… Re5` (`Brilliant`, `50.3% → 49.4%`, `loss = 0.9%`, `see = -5`). Black literally hangs their rook in a drawn K+R vs K+N endgame (`94. Kxe5`), while `93… Ke6` keeps the rook at `51.4%`. Also [B15 (`8i99u9Np#76`)](https://lichess.org/8i99u9Np#76), `38… Rxc7` (recapture in a dead draw where `Rd2` is identical `50%`).
 - **Action:** **Proposed rule change (needs its own PR, Python first, `ANALYSIS_VERSION` 7):**
   1. Require `isBest` (not `loss <= 2`) and `!isRecapture(prev, mv)`.
   2. Compute the runner-up search (`secondCp`) for candidate sacrifices (`isBest && see <= BRILLIANT_SEE && wBefore < 90 && wAfter >= 45`) even when `wBefore > 75%` (cheap: ~100 positions per 1,000 games), and require a meaningful gap over the best alternative (e.g. `gap >= 5` or `>= 8` win-chance points). Do **not** lower `wBefore < 90` to `75`, because genuine knockout sacrifices after an opponent blunder ([B02 `16. Bxf7+`](https://lichess.org/9WjkvIKm#31), [B26 `21. Nxf7`](https://lichess.org/0E7RcMxK#41), [B37 `41. Rxe4`](https://lichess.org/PU0bQcZJ#81), [B46 `11. Bxf7+`](https://lichess.org/EXh64LBw#21)) sit in `[80%, 90%)` with gaps of `+21%` to `+41%`.
+  3. **Required validation in that PR:** because the 50-move split above is partly circular, the rule-change PR must show (a) a fresh seeded sample of Brilliants judged blind to the alternative-move gap, and (b) the full list of all 123 corpus Brilliants the proposed rule would demote or keep so a human can scan it directly.
 
 ### Finding 2 (Medium-High) — 14% of `Great` moves are capturing a blatantly hanging piece, and another ~32% are mechanical check escapes or single-square piece retreats
 
@@ -252,7 +253,7 @@ Re-reviewing the 100-game stratified subset (`20` games per rating band) separat
 - **Pattern:** Between `standard / lite-single` and `deep / lite-single` (`7,832` moves), `Good` keeps its label only **57.0%** of the time (`531 / 931`) and `Inaccuracy` **62.3%** (`386 / 620`). Against `standard / single` (99 MB NNUE), those drop to **44.4%** (`413 / 931`) and **50.6%** (`314 / 620`).
 - **Frequency:** `Good` + `Inaccuracy` account for **1,551 / 7,832 (19.8%)** of moves in the stability subset and **634 / 1,645 (38.5%)** of all label flips vs `deep` (**824 / 2,157 = 38.2%** vs `full`).
 - **Example:** Any position where `loss` sits near `2%`, `5%`, or `10%` — a `0.15`-pawn eval shift flips `Excellent ↔ Good` or `Good ↔ Inaccuracy`.
-- **Action:** **No change, here is why:** Almost every flip is a benign single-step shift between adjacent minor categories (`Excellent ↔ Good` or `Good ↔ Inaccuracy`), while severe cross-tier flips (`Best` ↔ `Mistake`/`Blunder`) occur on `< 0.1%` of moves (`5 / 7,832` vs `deep`). Widening thresholds or collapsing `Good` into `Excellent` would reduce granularity on real positional mistakes without improving accuracy or high-impact labels, and matches industry-standard Lichess/Chess.com expectations.
+- **Action:** **No change, here is why:** Almost every flip is a benign single-step shift between adjacent minor categories (`Excellent ↔ Good` or `Good ↔ Inaccuracy`), while severe cross-tier flips (`Best` ↔ `Mistake`/`Blunder`) occur on `< 0.1%` of moves (`5 / 7,832` vs `deep`). Widening thresholds or collapsing `Good` into `Excellent` would reduce granularity on real positional mistakes without improving accuracy or high-impact labels.
 
 ### Finding 6 (Low) — Minor penalties in already-decided positions (`winBefore < 10%` or `winBefore > 90% && winAfter > 85%`)
 
@@ -269,6 +270,12 @@ Re-reviewing the 100-game stratified subset (`20` games per rating band) separat
 ## 5. Seeded 150-position precision audit
 
 Seeded with `--sample 50 --seed 20261224` (`10` per rating band where available; `Brilliant` had `8` total in `<1200`, so `1200–1599` and `1600–1999` received `11` each). Every position links to its CC0 Lichess game at the exact ply (`https://lichess.org/<id>#<ply>`). For `Brilliant`, `alt` is the best alternative move and `gap` (`fullWin − altWin`) measured with `stockfish-19-single` at `standard` preset.
+
+**Verdict method.** Every verdict below was assigned by one reviewer (an AI coding agent) reading the position FEN and engine lines—not blind to the rule inputs (including alternative-move gaps) and not yet audited by a human player. Rubric:
+
+- **justified:** the move matches the intended meaning of the label on the engine lines (a real, meaningful sacrifice for `Brilliant`; a non-trivial only move for `Great`; an unpunished opponent error without a self-inflicted blunder or mate-horizon artifact for `Miss`).
+- **questionable:** the move meets the literal rule and has some chess merit, but is borderline or mechanically straightforward (modest edge over mundane alternatives or already-winning for `Brilliant`; 2–4 legal-move check escapes, single-square retreats, or routine promotions for `Great`; borderline opponent mistakes or staying overwhelmingly winning for `Miss`).
+- **wrong:** the label actively misleads on the engine lines (an unnecessary sacrifice, suboptimal trade, or endgame rook hang for `Brilliant`; taking a blatantly hanging piece for `Great`; a self-inflicted piece hang or mate-horizon artifact for `Miss`).
 
 ### 5a. 50 Sampled `Brilliant` moves (`16 justified`, `11 questionable`, `23 wrong`)
 
