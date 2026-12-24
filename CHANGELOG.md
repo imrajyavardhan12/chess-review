@@ -6,7 +6,13 @@ versions are the root `package.json` version. A change to the review rules also 
 
 ## Unreleased
 
-Merged to `main` since 0.4.0, awaiting the next version tag.
+Nothing yet.
+
+## 0.5.0 - 2026-12-24
+
+Upgrading: stored reviews, unfinished requests, backups, review files and share links from 0.4.0 are
+re-labelled in place under the new Miss rule on first load, with no engine re-analysis. Open tabs on the
+old version must be closed or reloaded for the database upgrade to finish.
 
 ### Fixed
 
@@ -32,9 +38,6 @@ Merged to `main` since 0.4.0, awaiting the next version tag.
 
 ### Changed
 
-- Run the Playwright e2e suite across Chromium, Firefox, and WebKit in CI with `retries: 0`, and set root
-  `engines.node` to `>=22` to match the README, CONTRIBUTING, and CI.
-
 - Tightened the **Miss** rule (`ANALYSIS_VERSION` 5 → 6, [ADR 0012](docs/adr/0012-miss-rule.md)): a Mistake or
   Blunder after an opponent's error now becomes a Miss only if the player is still at least even afterwards
   (`winAfter >= 50`); otherwise it keeps its Mistake or Blunder label. Stored v5 reviews, unfinished requests,
@@ -45,6 +48,8 @@ Merged to `main` since 0.4.0, awaiting the next version tag.
   IndexedDB startup migration, full device backup restore, single-review `.chessreview.json` import, and
   share links — re-keying `reviews`, `meta`, and linked Train puzzle `gameId`s instead of discarding
   older-version reviews. Only pre-v4 reviews (which lacked engine lines) are skipped or pruned.
+- Run the Playwright e2e suite across Chromium, Firefox, and WebKit in CI with `retries: 0`, and set root
+  `engines.node` to `>=22` to match the README, CONTRIBUTING, and CI.
 
 ## 0.4.0 - 2026-12-07
 
