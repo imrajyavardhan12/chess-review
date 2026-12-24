@@ -23,6 +23,7 @@
     "budget": "node scripts/check-bundle.mjs",
     "puzzle-prototype": "node --experimental-transform-types --no-warnings --import ./scripts/ts-hooks.mjs scripts/puzzle-prototype.ts",
     "label-audit": "node --experimental-transform-types --no-warnings --import ./scripts/ts-hooks.mjs scripts/label-audit.ts",
+    "build-audit-corpus": "node --experimental-transform-types --no-warnings --import ./scripts/ts-hooks.mjs scripts/build-audit-corpus.ts",
     "screenshots": "node scripts/screenshots.mjs"
   },
   "engines": {

@@ -13,3 +13,9 @@ games. It is not shipped with the app.
 classical) from the same source, taken the same deterministic way (every 250th eligible game, starting
 at the 14th, skipping the 40 above), with at least 15 moves each. Used with `lichess-40.pgn` by the
 label audit (`docs/label-audit.md`).
+
+`audit-2-manifest.json`: reproducible manifest for the 1,000-game round-2 label-audit corpus
+(`docs/label-audit-2.md`), stratified across five rating bands (`<1200`, `1200–1599`, `1600–1999`,
+`2000–2399`, `2400+`) and four time controls (`bullet`, `blitz`, `rapid`, `classical/daily`) from the
+first 48 MiB of `lichess_db_standard_rated_2025-01.pgn.zst` (CC0), plus a 100-game stratified
+stability subset. The PGNs are kept out of git in `cache/` and rebuilt with `pnpm build-audit-corpus --verify`.
