@@ -48,6 +48,12 @@ export interface StoredRequest {
   /** Engine build the review was asked for; absent on requests from before it was selectable. */
   engine?: string
   createdAt: number
+  /** Consecutive boot resumes with no recorded evaluation progress since the previous attempt. */
+  resumeAttempts?: number
+  /** Count of game positions cached when the previous boot-resume attempt started. */
+  lastProgress?: number
+  /** Set once parked after repeated boot resumes without progress; waits for explicit Resume/Remove. */
+  parked?: boolean
 }
 
 /** One deterministic engine evaluation cached by exact position + settings. */

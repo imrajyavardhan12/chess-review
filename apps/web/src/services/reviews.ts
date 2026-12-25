@@ -14,7 +14,7 @@ import {
   type Review,
 } from '@chessreview/core'
 import { EngineError } from '@chessreview/engine'
-import { cachedEngine } from './eval-cache'
+import { cachedEngine, evalCacheKey } from './eval-cache'
 import { EngineNotInstalled } from './full-engine'
 import type { EngineHost } from './engine-host'
 import { remainingMs } from './eta'
@@ -24,9 +24,13 @@ export type JobState =
   /** `etaMs` is the estimated time left, or null until there is enough progress to estimate it. */
   | { status: 'running'; done: number; total: number; etaMs: number | null }
   | { status: 'done'; review: Review }
+  | { status: 'parked' }
   | { status: 'error'; message: string }
   /** Nothing stored and nothing to resume: e.g. a link opened on another device. */
   | { status: 'missing' }
+
+/** Park a pending request after this many boot resumes with no new positions evaluated. */
+export const MAX_STALLED_RESUMES = 2
 
 interface Job {
   state: JobState
@@ -61,6 +65,7 @@ export class ReviewService {
   private deletedAt = new Map<string, number>()
   private savedAt = new Map<string, number>()
   private queue: Promise<unknown> = Promise.resolve()
+  private pendingGate: Promise<void> | null = null
   private watchers = new Set<() => void>()
   private unloading = false
   /** How many reviews have finished in this session; lets lists know when to refresh. */
@@ -203,6 +208,11 @@ export class ReviewService {
     )
   }
 
+  /** Reviews parked after repeated boot resumes without progress. */
+  parked(): Array<{ id: string }> {
+    return [...this.jobs].flatMap(([id, job]) => (job.state.status === 'parked' ? [{ id }] : []))
+  }
+
   /** Called whenever any review's state changes. Returns an unsubscribe function. */
   onChange(listener: () => void): () => void {
     this.watchers.add(listener)
@@ -219,15 +229,96 @@ export class ReviewService {
     for (const { id } of this.active()) this.cancel(id)
   }
 
+  /** Counts how many positions of `request` already have cached evaluations in storage. */
+  private async cachedProgress(request: {
+    pgn: string
+    preset: PresetName
+    engine?: string
+  }): Promise<number> {
+    let fens: readonly string[]
+    try {
+      fens = parseGame(request.pgn).fens
+    } catch {
+      return 0
+    }
+    const engineId = request.engine ?? this.deps.engineId
+    const settings = settingsFor(request.preset, engineId)
+    let count = 0
+    for (const fen of fens) {
+      const hit = await this.deps.store
+        .getEval(
+          evalCacheKey(engineId, settings.hashMb, { fen, depth: settings.depth, nodes: settings.nodes }),
+        )
+        .catch(() => undefined)
+      if (hit) count++
+    }
+    return count
+  }
+
   /** Picks up requests left unfinished in an earlier session (a closed tab, a reload), oldest first. */
   async resumePending(): Promise<void> {
     const resumedAt = ++this.mutationSeq
-    const pending = (await this.deps.store.allRequests()).sort((a, b) => a.createdAt - b.createdAt)
-    if (this.clearedAt > resumedAt) return
-    for (const r of pending) {
-      if (this.wasInvalidated(r.id, resumedAt)) continue
-      await this.open(r.id)
+    const toLaunch: string[] = []
+    const check = (async () => {
+      const pending = (await this.deps.store.allRequests()).sort((a, b) => a.createdAt - b.createdAt)
+      if (this.clearedAt > resumedAt) return
+      for (const r of pending) {
+        if (this.wasInvalidated(r.id, resumedAt)) continue
+        if (r.parked) {
+          if (!this.jobs.has(r.id)) this.track(r.id, { status: 'parked' })
+          continue
+        }
+        const progress = await this.cachedProgress(r)
+        if (this.wasInvalidated(r.id, resumedAt)) continue
+        const prevProgress = r.lastProgress ?? 0
+        const attempts = progress > prevProgress ? 0 : (r.resumeAttempts ?? 0)
+        const nextProgress = Math.max(prevProgress, progress)
+        if (attempts >= MAX_STALLED_RESUMES) {
+          await this.deps.store.putRequest({
+            ...r,
+            resumeAttempts: attempts,
+            lastProgress: nextProgress,
+            parked: true,
+          })
+          if (!this.wasInvalidated(r.id, resumedAt) && !this.jobs.has(r.id)) {
+            this.track(r.id, { status: 'parked' })
+          }
+          continue
+        }
+        await this.deps.store.putRequest({
+          ...r,
+          resumeAttempts: attempts + 1,
+          lastProgress: nextProgress,
+          parked: false,
+        })
+        if (!this.wasInvalidated(r.id, resumedAt)) toLaunch.push(r.id)
+      }
+    })()
+    this.pendingGate = check
+    try {
+      await check
+    } finally {
+      if (this.pendingGate === check) this.pendingGate = null
     }
+    for (const id of toLaunch) {
+      if (this.wasInvalidated(id, resumedAt)) continue
+      await this.open(id)
+    }
+  }
+
+  /** Explicitly resumes a parked review, resetting its stalled-resume counter. */
+  async resume(id: string): Promise<void> {
+    const target = await this.deps.store.resolveId(id)
+    const request = await this.deps.store.getRequest(target)
+    if (!request) return
+    const progress = await this.cachedProgress(request)
+    await this.deps.store.putRequest({
+      ...request,
+      resumeAttempts: 0,
+      lastProgress: progress,
+      parked: false,
+    })
+    this.launch(target, request.pgn, request.preset, request.engine ?? this.deps.engineId)
   }
 
   /** Accuracy and trace for already-reviewed games, keyed by id. Used by the game list. */
@@ -395,11 +486,18 @@ export class ReviewService {
       this.evictDone()
       return state
     }
+    if (this.pendingGate) {
+      await this.pendingGate
+      const afterGate = this.jobs.get(id)
+      if (afterGate) return afterGate.state
+      if (this.wasInvalidated(id, openedAt)) return { status: 'missing' }
+    }
     const request = await this.deps.store.getRequest(id)
     const afterRequest = this.jobs.get(id)
     if (afterRequest) return afterRequest.state
     if (this.wasInvalidated(id, openedAt)) return { status: 'missing' }
     if (request) {
+      if (request.parked) return this.track(id, { status: 'parked' }).state
       // Requests from before engines were selectable used the default build.
       this.launch(id, request.pgn, request.preset, request.engine ?? this.deps.engineId)
       return this.jobs.get(id)!.state
@@ -489,9 +587,17 @@ export class ReviewService {
   }
 
   private launch(id: string, pgn: string, preset: PresetName, engineId: string): void {
-    if (this.jobs.get(id)?.state.status === 'running') return
+    const existing = this.jobs.get(id)
+    if (existing?.state.status === 'running') return
     const launchedAt = ++this.mutationSeq
     const job = this.track(id, { status: 'running', done: 0, total: 0, etaMs: null })
+    if (existing && existing.listeners.size > 0) {
+      for (const l of [...existing.listeners]) {
+        job.listeners.add(l)
+        l(job.state)
+      }
+      existing.listeners.clear()
+    }
     const now = this.deps.now ?? Date.now
     let firstStepAt: number | null = null
     const run = async () => {

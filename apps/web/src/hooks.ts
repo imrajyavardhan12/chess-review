@@ -26,6 +26,14 @@ export async function cancelReview(id: string): Promise<void> {
   ;(await getReviewService()).cancel(id)
 }
 
+export async function resumeReview(id: string): Promise<void> {
+  await (await getReviewService()).resume(id)
+}
+
+export async function removeReview(id: string): Promise<void> {
+  await (await getReviewService()).deleteReview(id)
+}
+
 export interface Async<T> {
   /** The latest successful result, even if it was for earlier inputs (so lists don't flash empty). */
   value: T | undefined
@@ -92,18 +100,21 @@ export function useLiveEval(fen: string | null): {
   }
 }
 
-/** Reviews running or waiting, and how many have finished/changed this session; updates as they progress. */
+/** Reviews running or waiting, parked ones, and how many have finished/changed this session. */
 export function useQueue(): {
   active: ReturnType<ReviewService['active']>
+  parked: ReturnType<ReviewService['parked']>
   completed: number
   revision: number
 } {
   const [state, setState] = useState<{
     active: ReturnType<ReviewService['active']>
+    parked: ReturnType<ReviewService['parked']>
     completed: number
     revision: number
   }>({
     active: [],
+    parked: [],
     completed: 0,
     revision: 0,
   })
@@ -113,7 +124,12 @@ export function useQueue(): {
     void getReviewService().then((service) => {
       if (stale) return
       const update = () =>
-        setState({ active: service.active(), completed: service.completed, revision: service.revision })
+        setState({
+          active: service.active(),
+          parked: service.parked(),
+          completed: service.completed,
+          revision: service.revision,
+        })
       off = service.onChange(update)
       update()
     })

@@ -17,7 +17,14 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Chessboard } from 'react-chessboard'
 import { EvalGraph } from './EvalGraph'
 import { explore, fenOf, lineMoves, play, stepTo, targets, type Exploration } from './explore'
-import { cancelReview, downloadReview, useLiveEval, useReviewState } from './hooks'
+import {
+  cancelReview,
+  downloadReview,
+  removeReview,
+  resumeReview,
+  useLiveEval,
+  useReviewState,
+} from './hooks'
 import { TimeChart } from './TimeChart'
 import { ERRORS, META, ORDER, evalText, isKeyMoment, isNotable } from './labels'
 import { labelReportUrl } from './labelReport'
@@ -57,6 +64,29 @@ export function ReviewPage({
             </p>
             <a href="#/">Back to your games</a>
           </>
+        ) : state?.status === 'parked' ? (
+          <div className="progress" role="status">
+            <h1>This review stopped before it finished</h1>
+            <p className="muted">
+              The browser closed or reloaded the tab twice before any new positions finished. You can try
+              resuming it, or remove it from the queue.
+            </p>
+            <p className="comment-actions">
+              <button type="button" className="primary" onClick={() => void resumeReview(id)}>
+                Resume
+              </button>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  void removeReview(id)
+                  location.hash = '#/'
+                }}
+              >
+                Remove
+              </button>
+            </p>
+          </div>
         ) : (
           <div className="progress" role="status">
             <h1>Analysing</h1>

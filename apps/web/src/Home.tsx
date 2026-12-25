@@ -188,6 +188,49 @@ function QueueBar({
   )
 }
 
+function ParkedBar({
+  parked,
+  onResume,
+  onRemove,
+}: {
+  parked: Array<{ id: string }>
+  onResume: (id: string) => void
+  onRemove: (id: string) => void
+}) {
+  if (parked.length === 0) return null
+  const first = parked[0]!
+  return (
+    <div className="queuebar" role="status">
+      <p>
+        {parked.length === 1
+          ? 'This review stopped before it finished.'
+          : `${parked.length} reviews stopped before they finished.`}
+      </p>
+      <div className="comment-actions">
+        <button
+          type="button"
+          className="secondary sm"
+          onClick={() => {
+            for (const p of parked) onResume(p.id)
+            if (parked.length === 1) openReview(first.id, null)
+          }}
+        >
+          Resume
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          onClick={() => {
+            for (const p of parked) onRemove(p.id)
+          }}
+        >
+          Remove
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function SearchForm({
   source,
   setSource,
@@ -399,6 +442,11 @@ export function Home() {
         )}
 
         <QueueBar active={queue.active} onCancel={() => void getReviewService().then((s) => s.cancelAll())} />
+        <ParkedBar
+          parked={queue.parked}
+          onResume={(id) => void getReviewService().then((s) => s.resume(id))}
+          onRemove={(id) => void getReviewService().then((s) => s.deleteReview(id))}
+        />
 
         {query && !rows && !error && (
           <div className="skeleton" aria-hidden="true">

@@ -1002,4 +1002,197 @@ describe('ReviewService', () => {
       host.shutdown()
     }
   })
+
+  it('parks a pending request after 2 boot resumes without progress instead of starting engines', async () => {
+    const store = memoryStore()
+    const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    // Legacy request shape without optional crash-loop fields (no IDB schema bump).
+    await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100 })
+
+    const simulateNoProgressBoot = async () => {
+      let engineStarted = 0
+      let started!: () => void
+      const onStart = new Promise<void>((r) => (started = r))
+      const host = new EngineHost(
+        async () => ({
+          analyse: () => {
+            engineStarted++
+            started()
+            return new Promise(() => undefined)
+          },
+          dispose() {},
+        }),
+        1,
+      )
+      const service = new ReviewService({
+        store,
+        engine: async () => host,
+        loadBook: async () => emptyBook,
+        engineId: 'fake',
+      })
+      await service.resumePending()
+      await Promise.race([onStart, new Promise((r) => setTimeout(r, 30))])
+      const state = await service.open(id)
+      const parked = service.parked()
+      service.suspend()
+      host.shutdown()
+      return { engineStarted, state, parked }
+    }
+
+    // Resume #1 (no progress) -> runs engine.
+    const r1 = await simulateNoProgressBoot()
+    expect(r1.engineStarted).toBeGreaterThan(0)
+    expect(r1.state.status).toBe('running')
+
+    // Resume #2 (still no progress) -> runs engine.
+    const r2 = await simulateNoProgressBoot()
+    expect(r2.engineStarted).toBeGreaterThan(0)
+    expect(r2.state.status).toBe('running')
+
+    // Boot #3 (after 2 stalled resumes) -> parked with ZERO engine starts.
+    const r3 = await simulateNoProgressBoot()
+    expect(r3.engineStarted).toBe(0)
+    expect(r3.state).toEqual({ status: 'parked' })
+    expect(r3.parked.map((p) => p.id)).toEqual([id])
+    expect((await store.getRequest(id))?.parked).toBe(true)
+
+    // Boot #4 (already parked) -> remains parked with ZERO engine starts.
+    const r4 = await simulateNoProgressBoot()
+    expect(r4.engineStarted).toBe(0)
+    expect(r4.state).toEqual({ status: 'parked' })
+  })
+
+  it('keeps resuming a pending request across reloads whenever it makes evaluation progress', async () => {
+    const store = memoryStore()
+    const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100 })
+
+    // Four consecutive reloads where each attempt completes 1 new position before unloading.
+    for (let boot = 1; boot <= 4; boot++) {
+      let servedThisBoot = 0
+      let stalled!: () => void
+      const onStall = new Promise<void>((r) => (stalled = r))
+      const host = new EngineHost(
+        async () => ({
+          analyse: async (req) => {
+            if (servedThisBoot >= 1) {
+              stalled()
+              return new Promise(() => undefined)
+            }
+            servedThisBoot++
+            const best = legalUci(req.fen)[0] ?? null
+            return {
+              eval: { cp: 0, mate: null },
+              best,
+              pv: best ? [best] : [],
+              depth: req.depth,
+              nodes: req.nodes,
+            }
+          },
+          dispose() {},
+        }),
+        1,
+      )
+      const service = new ReviewService({
+        store,
+        engine: async () => host,
+        loadBook: async () => emptyBook,
+        engineId: 'fake',
+      })
+      await service.resumePending()
+      await Promise.race([onStall, new Promise((r) => setTimeout(r, 40))])
+      expect((await service.open(id)).status).toBe('running')
+      expect(service.parked()).toEqual([])
+      service.suspend()
+      host.shutdown()
+    }
+
+    // Final boot finishes cleanly without ever being parked.
+    const { make } = setup()
+    const finalService = make(store)
+    await finalService.resumePending()
+    const done = await finish(finalService, id)
+    expect(done.status).toBe('done')
+  })
+
+  it('lets the user explicitly resume or remove a parked review', async () => {
+    const { store, make } = setup()
+    const id1 = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    const pgn2 = '[White "C"]\n[Black "D"]\n[Result "1-0"]\n\n1. d4 d5 2. c4 e6 1-0'
+    const id2 = await reviewKey(pgn2, settingsFor('quick', 'fake'))
+    await store.putRequest({
+      id: id1,
+      pgn: PGN,
+      preset: 'quick',
+      engine: 'fake',
+      createdAt: 100,
+      resumeAttempts: 2,
+      lastProgress: 0,
+      parked: true,
+    })
+    await store.putRequest({
+      id: id2,
+      pgn: pgn2,
+      preset: 'quick',
+      engine: 'fake',
+      createdAt: 101,
+      resumeAttempts: 2,
+      lastProgress: 0,
+      parked: true,
+    })
+
+    const service = make(store)
+    await service.resumePending()
+    expect(service.parked().map((p) => p.id)).toEqual([id1, id2])
+
+    // Explicit Resume clears parked state and finishes the review.
+    await service.resume(id1)
+    const done = await finish(service, id1)
+    expect(done.status).toBe('done')
+    expect(await store.getRequest(id1)).toBeUndefined()
+
+    // Explicit Remove drops the parked request.
+    await service.deleteReview(id2)
+    expect(await store.getRequest(id2)).toBeUndefined()
+    expect(service.parked()).toEqual([])
+    expect((await service.open(id2)).status).toBe('missing')
+  })
+
+  it('does not start the engine when open() races resumePending() on a request about to be parked', async () => {
+    const store = memoryStore()
+    const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    await store.putRequest({
+      id,
+      pgn: PGN,
+      preset: 'quick',
+      engine: 'fake',
+      createdAt: 100,
+      resumeAttempts: 2,
+      lastProgress: 0,
+    })
+
+    let engineStarted = 0
+    const host = new EngineHost(
+      async () => ({
+        analyse: async () => {
+          engineStarted++
+          throw new Error('should not run')
+        },
+        dispose() {},
+      }),
+      1,
+    )
+    const service = new ReviewService({
+      store,
+      engine: async () => host,
+      loadBook: async () => emptyBook,
+      engineId: 'fake',
+    })
+
+    // Fire resumePending() and open(id) concurrently, matching booting straight onto #/review/<id>.
+    const [, state] = await Promise.all([service.resumePending(), service.open(id)])
+    expect(state).toEqual({ status: 'parked' })
+    expect(engineStarted).toBe(0)
+    host.shutdown()
+  })
 })
