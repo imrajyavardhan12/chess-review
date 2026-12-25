@@ -1003,13 +1003,55 @@ describe('ReviewService', () => {
     }
   })
 
-  it('parks a pending request after 2 boot resumes without progress instead of starting engines', async () => {
+  it('never parks queued requests that did not start running across 3 boots', async () => {
     const store = memoryStore()
-    const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
-    // Legacy request shape without optional crash-loop fields (no IDB schema bump).
-    await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100 })
+    const pgns = [
+      PGN,
+      '[White "C"]\n[Black "D"]\n[Result "1-0"]\n\n1. d4 d5 2. c4 e6 1-0',
+      '[White "E"]\n[Black "F"]\n[Result "1-0"]\n\n1. c4 e5 2. Nc3 Nf6 1-0',
+    ]
+    const ids: string[] = []
+    for (let i = 0; i < pgns.length; i++) {
+      const id = await reviewKey(pgns[i]!, settingsFor('quick', 'fake'))
+      ids.push(id)
+      await store.putRequest({ id, pgn: pgns[i]!, preset: 'quick', engine: 'fake', createdAt: 100 + i })
+    }
 
-    const simulateNoProgressBoot = async () => {
+    // Three boots where the tab unloads while loadBook is pending, so none of the 3 queued runs ever start.
+    for (let boot = 1; boot <= 3; boot++) {
+      const host = new EngineHost(async () => {
+        throw new Error('should not start worker')
+      }, 1)
+      const service = new ReviewService({
+        store,
+        engine: async () => host,
+        loadBook: () => new Promise(() => undefined),
+        engineId: 'fake',
+      })
+      await service.resumePending()
+      expect(service.parked()).toEqual([])
+      for (const id of ids) expect((await service.open(id)).status).toBe('running')
+      service.suspend()
+      host.shutdown()
+    }
+
+    // On boot 4, all 3 queued requests are still unparked and run to completion.
+    const { make } = setup()
+    const finalService = make(store)
+    await finalService.resumePending()
+    expect(finalService.parked()).toEqual([])
+    for (const id of ids) expect((await finish(finalService, id)).status).toBe('done')
+  })
+
+  it('parks a request after 2 boots where its run starts and dies before any progress, and leaves queued requests unparked', async () => {
+    const store = memoryStore()
+    const pgn2 = '[White "C"]\n[Black "D"]\n[Result "1-0"]\n\n1. d4 d5 2. c4 e6 1-0'
+    const id1 = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    const id2 = await reviewKey(pgn2, settingsFor('quick', 'fake'))
+    await store.putRequest({ id: id1, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100 })
+    await store.putRequest({ id: id2, pgn: pgn2, preset: 'quick', engine: 'fake', createdAt: 101 })
+
+    const runStalledBoot = async () => {
       let engineStarted = 0
       let started!: () => void
       const onStart = new Promise<void>((r) => (started = r))
@@ -1031,43 +1073,41 @@ describe('ReviewService', () => {
         engineId: 'fake',
       })
       await service.resumePending()
-      await Promise.race([onStart, new Promise((r) => setTimeout(r, 30))])
-      const state = await service.open(id)
+      await Promise.race([onStart, new Promise((r) => setTimeout(r, 40))])
+      const state1 = await service.open(id1)
+      const state2 = await service.open(id2)
       const parked = service.parked()
       service.suspend()
       host.shutdown()
-      return { engineStarted, state, parked }
+      return { engineStarted, state1, state2, parked }
     }
 
-    // Resume #1 (no progress) -> runs engine.
-    const r1 = await simulateNoProgressBoot()
+    // Boot 1: id1 starts running and dies with no progress; id2 waits behind it in queue.
+    const r1 = await runStalledBoot()
     expect(r1.engineStarted).toBeGreaterThan(0)
-    expect(r1.state.status).toBe('running')
+    expect(r1.state1.status).toBe('running')
+    expect(r1.state2.status).toBe('running')
+    expect(r1.parked).toEqual([])
 
-    // Resume #2 (still no progress) -> runs engine.
-    const r2 = await simulateNoProgressBoot()
+    // Boot 2: id1 starts a second time and dies with no progress; id2 still never ran.
+    const r2 = await runStalledBoot()
     expect(r2.engineStarted).toBeGreaterThan(0)
-    expect(r2.state.status).toBe('running')
+    expect(r2.state1.status).toBe('running')
+    expect(r2.parked).toEqual([])
 
-    // Boot #3 (after 2 stalled resumes) -> parked with ZERO engine starts.
-    const r3 = await simulateNoProgressBoot()
-    expect(r3.engineStarted).toBe(0)
-    expect(r3.state).toEqual({ status: 'parked' })
-    expect(r3.parked.map((p) => p.id)).toEqual([id])
-    expect((await store.getRequest(id))?.parked).toBe(true)
-
-    // Boot #4 (already parked) -> remains parked with ZERO engine starts.
-    const r4 = await simulateNoProgressBoot()
-    expect(r4.engineStarted).toBe(0)
-    expect(r4.state).toEqual({ status: 'parked' })
+    // Boot 3: id1 is parked (never starts engine), while id2 (which never ran) is NOT parked and now runs.
+    const r3 = await runStalledBoot()
+    expect(r3.state1).toEqual({ status: 'parked' })
+    expect(r3.parked.map((p) => p.id)).toEqual([id1])
+    expect(r3.state2.status).toBe('running')
+    expect(r3.engineStarted).toBeGreaterThan(0)
   })
 
-  it('keeps resuming a pending request across reloads whenever it makes evaluation progress', async () => {
+  it('keeps resuming a pending request across reloads whenever it makes progress on each boot', async () => {
     const store = memoryStore()
     const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
     await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100 })
 
-    // Four consecutive reloads where each attempt completes 1 new position before unloading.
     for (let boot = 1; boot <= 4; boot++) {
       let servedThisBoot = 0
       let stalled!: () => void
@@ -1107,12 +1147,127 @@ describe('ReviewService', () => {
       host.shutdown()
     }
 
-    // Final boot finishes cleanly without ever being parked.
     const { make } = setup()
     const finalService = make(store)
     await finalService.resumePending()
     const done = await finish(finalService, id)
     expect(done.status).toBe('done')
+  })
+
+  it('shows EngineNotInstalled and EngineError on every boot instead of parking the request', async () => {
+    const errLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      for (const err of [new EngineNotInstalled(), new EngineError('worker crashed')]) {
+        const store = memoryStore()
+        const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
+        await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100 })
+
+        for (let boot = 1; boot <= 3; boot++) {
+          const host = new EngineHost(
+            async () => ({
+              analyse: async () => {
+                throw err
+              },
+              dispose() {},
+            }),
+            1,
+          )
+          const service = new ReviewService({
+            store,
+            engine: async () => {
+              if (err instanceof EngineNotInstalled) throw err
+              return host
+            },
+            loadBook: async () => emptyBook,
+            engineId: 'fake',
+          })
+          await service.resumePending()
+          const state = await finish(service, id)
+          expect(state.status).toBe('error')
+          expect(service.parked()).toEqual([])
+          host.shutdown()
+        }
+      }
+    } finally {
+      errLog.mockRestore()
+    }
+  })
+
+  it('keeps a parked review removed when Remove races Resume on an async store', async () => {
+    const base = memoryStore()
+    let releaseGet!: () => void
+    const getGate = new Promise<void>((r) => (releaseGet = r))
+    let holdNextGet = false
+    const delayed: ReviewStore = {
+      ...base,
+      async getRequest(id) {
+        const r = await base.getRequest(id)
+        if (holdNextGet) {
+          holdNextGet = false
+          await getGate
+        }
+        return r
+      },
+    }
+
+    const { make, calls } = setup()
+    const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    await base.putRequest({
+      id,
+      pgn: PGN,
+      preset: 'quick',
+      engine: 'fake',
+      createdAt: 100,
+      starts: 2,
+    })
+
+    const service = make(delayed)
+    await service.resumePending()
+    expect(service.parked().map((p) => p.id)).toEqual([id])
+
+    // Start Resume (stalled inside getRequest), then immediately Remove it.
+    holdNextGet = true
+    const resuming = service.resume(id)
+    await service.deleteReview(id)
+    releaseGet()
+    await resuming
+    await new Promise((r) => setTimeout(r, 30))
+
+    expect(await base.getRequest(id)).toBeUndefined()
+    expect(await base.getReview(id)).toBeUndefined()
+    expect(service.parked()).toEqual([])
+    expect((await service.open(id)).status).toBe('missing')
+    expect(calls).toHaveLength(0)
+  })
+
+  it('performs zero getEval calls during boot resumePending()', async () => {
+    const store = memoryStore()
+    const getEvalSpy = vi.spyOn(store, 'getEval')
+    const id1 = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    const pgn2 = '[White "C"]\n[Black "D"]\n[Result "1-0"]\n\n1. d4 d5 2. c4 e6 1-0'
+    const id2 = await reviewKey(pgn2, settingsFor('quick', 'fake'))
+    await store.putRequest({ id: id1, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100, starts: 2 })
+    await store.putRequest({ id: id2, pgn: pgn2, preset: 'quick', engine: 'fake', createdAt: 101 })
+
+    const host = new EngineHost(
+      async () => ({
+        analyse: () => new Promise(() => undefined),
+        dispose() {},
+      }),
+      1,
+    )
+    const service = new ReviewService({
+      store,
+      engine: async () => host,
+      loadBook: () => new Promise(() => undefined),
+      engineId: 'fake',
+    })
+
+    await service.resumePending()
+    expect(getEvalSpy).not.toHaveBeenCalled()
+    expect(service.parked().map((p) => p.id)).toEqual([id1])
+    service.suspend()
+    host.shutdown()
   })
 
   it('lets the user explicitly resume or remove a parked review', async () => {
@@ -1126,9 +1281,7 @@ describe('ReviewService', () => {
       preset: 'quick',
       engine: 'fake',
       createdAt: 100,
-      resumeAttempts: 2,
-      lastProgress: 0,
-      parked: true,
+      starts: 2,
     })
     await store.putRequest({
       id: id2,
@@ -1136,16 +1289,14 @@ describe('ReviewService', () => {
       preset: 'quick',
       engine: 'fake',
       createdAt: 101,
-      resumeAttempts: 2,
-      lastProgress: 0,
-      parked: true,
+      starts: 2,
     })
 
     const service = make(store)
     await service.resumePending()
     expect(service.parked().map((p) => p.id)).toEqual([id1, id2])
 
-    // Explicit Resume clears parked state and finishes the review.
+    // Explicit Resume clears starts and finishes the review.
     await service.resume(id1)
     const done = await finish(service, id1)
     expect(done.status).toBe('done')
@@ -1158,7 +1309,7 @@ describe('ReviewService', () => {
     expect((await service.open(id2)).status).toBe('missing')
   })
 
-  it('does not start the engine when open() races resumePending() on a request about to be parked', async () => {
+  it('does not start the engine when open() races resumePending() on a parked request', async () => {
     const store = memoryStore()
     const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
     await store.putRequest({
@@ -1167,8 +1318,7 @@ describe('ReviewService', () => {
       preset: 'quick',
       engine: 'fake',
       createdAt: 100,
-      resumeAttempts: 2,
-      lastProgress: 0,
+      starts: 2,
     })
 
     let engineStarted = 0
@@ -1189,7 +1339,6 @@ describe('ReviewService', () => {
       engineId: 'fake',
     })
 
-    // Fire resumePending() and open(id) concurrently, matching booting straight onto #/review/<id>.
     const [, state] = await Promise.all([service.resumePending(), service.open(id)])
     expect(state).toEqual({ status: 'parked' })
     expect(engineStarted).toBe(0)

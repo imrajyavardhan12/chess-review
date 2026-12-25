@@ -14,11 +14,11 @@ import {
   type Review,
 } from '@chessreview/core'
 import { EngineError } from '@chessreview/engine'
-import { cachedEngine, evalCacheKey } from './eval-cache'
+import { cachedEngine } from './eval-cache'
 import { EngineNotInstalled } from './full-engine'
 import type { EngineHost } from './engine-host'
 import { remainingMs } from './eta'
-import { summarize, type ReviewStore } from './storage'
+import { summarize, type ReviewStore, type StoredRequest } from './storage'
 
 export type JobState =
   /** `etaMs` is the estimated time left, or null until there is enough progress to estimate it. */
@@ -65,7 +65,6 @@ export class ReviewService {
   private deletedAt = new Map<string, number>()
   private savedAt = new Map<string, number>()
   private queue: Promise<unknown> = Promise.resolve()
-  private pendingGate: Promise<void> | null = null
   private watchers = new Set<() => void>()
   private unloading = false
   /** How many reviews have finished in this session; lets lists know when to refresh. */
@@ -229,95 +228,33 @@ export class ReviewService {
     for (const { id } of this.active()) this.cancel(id)
   }
 
-  /** Counts how many positions of `request` already have cached evaluations in storage. */
-  private async cachedProgress(request: {
-    pgn: string
-    preset: PresetName
-    engine?: string
-  }): Promise<number> {
-    let fens: readonly string[]
-    try {
-      fens = parseGame(request.pgn).fens
-    } catch {
-      return 0
-    }
-    const engineId = request.engine ?? this.deps.engineId
-    const settings = settingsFor(request.preset, engineId)
-    let count = 0
-    for (const fen of fens) {
-      const hit = await this.deps.store
-        .getEval(
-          evalCacheKey(engineId, settings.hashMb, { fen, depth: settings.depth, nodes: settings.nodes }),
-        )
-        .catch(() => undefined)
-      if (hit) count++
-    }
-    return count
-  }
-
   /** Picks up requests left unfinished in an earlier session (a closed tab, a reload), oldest first. */
   async resumePending(): Promise<void> {
     const resumedAt = ++this.mutationSeq
-    const toLaunch: string[] = []
-    const check = (async () => {
-      const pending = (await this.deps.store.allRequests()).sort((a, b) => a.createdAt - b.createdAt)
-      if (this.clearedAt > resumedAt) return
-      for (const r of pending) {
-        if (this.wasInvalidated(r.id, resumedAt)) continue
-        if (r.parked) {
-          if (!this.jobs.has(r.id)) this.track(r.id, { status: 'parked' })
-          continue
-        }
-        const progress = await this.cachedProgress(r)
-        if (this.wasInvalidated(r.id, resumedAt)) continue
-        const prevProgress = r.lastProgress ?? 0
-        const attempts = progress > prevProgress ? 0 : (r.resumeAttempts ?? 0)
-        const nextProgress = Math.max(prevProgress, progress)
-        if (attempts >= MAX_STALLED_RESUMES) {
-          await this.deps.store.putRequest({
-            ...r,
-            resumeAttempts: attempts,
-            lastProgress: nextProgress,
-            parked: true,
-          })
-          if (!this.wasInvalidated(r.id, resumedAt) && !this.jobs.has(r.id)) {
-            this.track(r.id, { status: 'parked' })
-          }
-          continue
-        }
-        await this.deps.store.putRequest({
-          ...r,
-          resumeAttempts: attempts + 1,
-          lastProgress: nextProgress,
-          parked: false,
-        })
-        if (!this.wasInvalidated(r.id, resumedAt)) toLaunch.push(r.id)
+    const pending = (await this.deps.store.allRequests()).sort((a, b) => a.createdAt - b.createdAt)
+    if (this.clearedAt > resumedAt) return
+    for (const r of pending) {
+      if (this.wasInvalidated(r.id, resumedAt)) continue
+      if ((r.starts ?? 0) >= MAX_STALLED_RESUMES) {
+        if (!this.jobs.has(r.id)) this.track(r.id, { status: 'parked' })
+        continue
       }
-    })()
-    this.pendingGate = check
-    try {
-      await check
-    } finally {
-      if (this.pendingGate === check) this.pendingGate = null
-    }
-    for (const id of toLaunch) {
-      if (this.wasInvalidated(id, resumedAt)) continue
-      await this.open(id)
+      await this.open(r.id)
     }
   }
 
-  /** Explicitly resumes a parked review, resetting its stalled-resume counter. */
+  /** Explicitly resumes a parked review, resetting its stalled-start counter. */
   async resume(id: string): Promise<void> {
+    const seq = ++this.mutationSeq
     const target = await this.deps.store.resolveId(id)
+    if (this.wasInvalidated(id, seq) || this.wasInvalidated(target, seq)) return
     const request = await this.deps.store.getRequest(target)
-    if (!request) return
-    const progress = await this.cachedProgress(request)
-    await this.deps.store.putRequest({
-      ...request,
-      resumeAttempts: 0,
-      lastProgress: progress,
-      parked: false,
-    })
+    if (!request || this.wasInvalidated(id, seq) || this.wasInvalidated(target, seq)) return
+    await this.deps.store.putRequest({ ...request, starts: 0 })
+    if (this.wasInvalidated(id, seq) || this.wasInvalidated(target, seq)) {
+      await this.deps.store.deleteRequest(target)
+      return
+    }
     this.launch(target, request.pgn, request.preset, request.engine ?? this.deps.engineId)
   }
 
@@ -486,18 +423,12 @@ export class ReviewService {
       this.evictDone()
       return state
     }
-    if (this.pendingGate) {
-      await this.pendingGate
-      const afterGate = this.jobs.get(id)
-      if (afterGate) return afterGate.state
-      if (this.wasInvalidated(id, openedAt)) return { status: 'missing' }
-    }
     const request = await this.deps.store.getRequest(id)
     const afterRequest = this.jobs.get(id)
     if (afterRequest) return afterRequest.state
     if (this.wasInvalidated(id, openedAt)) return { status: 'missing' }
     if (request) {
-      if (request.parked) return this.track(id, { status: 'parked' }).state
+      if ((request.starts ?? 0) >= MAX_STALLED_RESUMES) return this.track(id, { status: 'parked' }).state
       // Requests from before engines were selectable used the default build.
       this.launch(id, request.pgn, request.preset, request.engine ?? this.deps.engineId)
       return this.jobs.get(id)!.state
@@ -600,6 +531,20 @@ export class ReviewService {
     }
     const now = this.deps.now ?? Date.now
     let firstStepAt: number | null = null
+    let activeReq: StoredRequest | undefined
+    let startsWrite: Promise<void> = Promise.resolve()
+    let clearedStarts = false
+    const setStarts = (next: number) => {
+      if (!activeReq || this.wasInvalidated(id, launchedAt) || this.jobs.get(id) !== job) return
+      const updated: StoredRequest = { ...activeReq, starts: next }
+      activeReq = updated
+      startsWrite = startsWrite
+        .then(() => {
+          if (this.wasInvalidated(id, launchedAt) || this.jobs.get(id) !== job) return
+          return this.deps.store.putRequest(updated)
+        })
+        .catch(() => undefined)
+    }
     const run = async () => {
       if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
         throw new AnalysisAborted()
@@ -609,11 +554,24 @@ export class ReviewService {
       const host = await this.deps.engine(engineId)
       if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
         throw new AnalysisAborted()
+      activeReq = await this.deps.store.getRequest(id)
+      if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
+        throw new AnalysisAborted()
+      if (activeReq) {
+        setStarts((activeReq.starts ?? 0) + 1)
+        await startsWrite
+      }
+      if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
+        throw new AnalysisAborted()
       const records = await host.use((engine) =>
         evaluatePositions(game, cachedEngine(engine, this.deps.store, engineId, settings.hashMb), settings, {
           signal: job.controller.signal,
           onProgress: (done, total) => {
             if (job.controller.signal.aborted || this.jobs.get(id) !== job) return
+            if (!clearedStarts && done > 0) {
+              clearedStarts = true
+              setStarts(0)
+            }
             if (done === 1) firstStepAt = now()
             this.set(id, {
               status: 'running',
@@ -628,6 +586,7 @@ export class ReviewService {
       if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
         throw new AnalysisAborted()
       const review = buildReview(game, records, book, settings)
+      await startsWrite
       await this.deps.store.putReview({
         id,
         pgn,
@@ -645,6 +604,7 @@ export class ReviewService {
     this.queue = this.queue.then(run).catch(async (e: unknown) => {
       if (this.unloading) return
       if (e instanceof AnalysisAborted) {
+        await startsWrite
         if (this.jobs.get(id) === job) {
           await this.deps.store.deleteRequest(id)
           this.set(id, { status: 'missing' }) // tell listeners before forgetting the job
@@ -656,7 +616,13 @@ export class ReviewService {
       console.error('review failed', e)
       // A game that can never be analysed must not be retried on every reload.
       if (this.jobs.get(id) === job) {
-        if (e instanceof InvalidPgnError) await this.deps.store.deleteRequest(id)
+        if (e instanceof InvalidPgnError) {
+          await startsWrite
+          await this.deps.store.deleteRequest(id)
+        } else {
+          setStarts(0)
+          await startsWrite
+        }
         this.set(id, { status: 'error', message: friendly(e) })
       }
     })

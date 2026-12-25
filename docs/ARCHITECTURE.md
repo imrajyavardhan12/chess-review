@@ -79,9 +79,8 @@ rejects queued searches and tells the engine to `stop`. Engine failures are repo
 can act on, and a crashed worker is replaced and its task retried once. Because a crash usually means
 memory ran short, the pool then runs with one worker fewer, and its starting size respects
 `navigator.deviceMemory` (capping coarse-pointer devices with unknown memory, such as iOS/iPadOS Safari,
-to one worker and fine-pointer desktops with unknown memory to four). If a pending request resumes on boot
-twice without evaluating any new positions, it is parked instead of starting engines so an out-of-memory
-tab reload cannot loop. Before mounting the app or starting workers, `checkCapabilities` verifies
+to one worker and fine-pointer desktops with unknown memory to four). If a review starts running twice and the tab dies before any progress step is reached, it is parked on the
+next load instead of starting engines so an out-of-memory tab reload cannot loop. Before mounting the app or starting workers, `checkCapabilities` verifies
 `WebAssembly`, `Worker`, and `crypto.subtle`, showing a full-page notice (including iOS Lockdown Mode
 guidance) when any are unavailable.
 

@@ -11,9 +11,9 @@ versions are the root `package.json` version. A change to the review rules also 
 - Capped engine worker concurrency on devices that do not report `navigator.deviceMemory` (1 worker on
   coarse-pointer devices such as iOS/iPadOS Safari, up to 4 on fine-pointer desktops) so mobile tabs stay
   within memory limits.
-- Added a crash-loop guard for unfinished reviews: a pending request that resumes on boot twice without
-  evaluating any new positions is parked with **Resume** and **Remove** actions instead of restarting
-  engines on reload.
+- Added a crash-loop guard for unfinished reviews: a review whose run starts twice and dies before any
+  progress step is parked on the next load with **Resume** and **Remove** actions instead of restarting
+  engines.
 - Added an upfront capability check (`WebAssembly`, `Worker`, `crypto.subtle`) that shows a clear
   unsupported-browser message (including iOS Lockdown Mode instructions and the derived browser floor:
   Safari / iOS 16.4+, Chrome/Edge 111+, Firefox 121+) instead of failing after a 20 s engine timeout.

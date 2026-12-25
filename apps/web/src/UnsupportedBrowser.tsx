@@ -29,8 +29,13 @@ export function UnsupportedBrowser({ missing }: { missing: readonly MissingCapab
           {hasWasm && (
             <p className="unsupported-note">
               <strong>On iPhone or iPad:</strong> Lockdown Mode disables WebAssembly. You can exclude this
-              site in <em>Settings → Privacy &amp; Security → Lockdown Mode</em>, or check that no content
-              blocker is disabling WebAssembly.
+              site in{' '}
+              <em>
+                Settings → Privacy &amp; Security → Lockdown Mode → Configure Web Browsing → Excluded Safari
+                Websites
+              </em>{' '}
+              (or Safari’s <em>aA</em> menu → <em>Website Settings</em>), or check that no content blocker is
+              disabling WebAssembly.
             </p>
           )}
           {hasCrypto && (
