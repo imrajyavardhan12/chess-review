@@ -3285,7 +3285,7 @@
     "loss": 0.0,
     "cp_loss": 0,
     "accuracy": 100.0,
-    "label": "Great",
+    "label": "Best",
     "phase": "endgame",
     "gap": 37.2
    },
@@ -4106,9 +4106,9 @@
     "Book": 3,
     "Excellent": 18,
     "Good": 7,
-    "Best": 36,
+    "Best": 37,
     "Inaccuracy": 2,
-    "Great": 3
+    "Great": 2
    }
   },
   "phases": {

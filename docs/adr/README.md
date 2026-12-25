@@ -18,6 +18,7 @@ reproducibility, Python as the oracle) are in [ARCHITECTURE.md](../ARCHITECTURE.
 | [0010](0010-train-puzzles.md)               | Train: puzzles from your own mistakes, checked once, kept on device |
 | [0011](0011-share-links.md)                 | Serverless share links compressed in the URL fragment               |
 | [0012](0012-miss-rule.md)                   | Miss requires staying at least even; link aliases across upgrades   |
+| [0013](0013-label-rules-v7.md)              | Tighten Brilliant, Great, and Miss rules (`ANALYSIS_VERSION` 7)     |
 
 Each ADR arrives with the pull request that implements it, so a link here resolves once that pull
 request is merged.

@@ -4,13 +4,15 @@ Win% and accuracy formulas are the published Lichess ones, so the numbers are
 comparable to Lichess (and close to, but not identical to, chess.com's).
 
 Move labels, in the order shown to the user:
-  Brilliant   near-best move that sacrifices material, in a position that is not already decided
+  Brilliant   best move that sacrifices material in a contested position and beats the runner-up by 4%+,
+              excluding recaptures
   Great       the best move when the runner-up is 20%+ worse, in a contested position (an "only move"),
-              unless it simply takes back a piece the opponent just captured
+              excluding recaptures, obvious free-piece captures (SEE >= 2), and 2-legal-move check escapes
   Book        a known opening position (Lichess chess-openings, CC0)
   Best / Excellent / Good / Inaccuracy / Mistake / Blunder
               by win-chance lost: 0 (engine's choice), <=2, <=5, <=10, <=20, more
-  Miss        a mistake-sized loss right after the opponent made one, while staying at least even: the chance was given, not taken
+  Miss        a mistake-sized loss right after the opponent made one, while staying at least even and
+              not hanging material (SEE > -2): the chance was given, not taken
 """
 import io
 import math
@@ -41,7 +43,12 @@ PIECE_VALUE = {
 
 GREAT_GAP = 20  # win% the runner-up must be behind for the best move to count as "Great"
 GREAT_RANGE = (25, 75)  # ...and only in a contested position: forced lines in decided games are not "great"
+GREAT_OBVIOUS_CAPTURE_SEE = 2  # capturing a blatantly hanging piece (SEE >= 2) is not "great"
+GREAT_MIN_CHECK_ESCAPES = 3  # check escapes with <= 2 legal moves are forced, not "great"
 BRILLIANT_SEE = -2  # net material (pawns) given up on the destination square
+BRILLIANT_GAP = 4  # win% the sacrifice must beat the best alternative by
+BRILLIANT_RANGE = GREAT_RANGE  # contested positions only, where second_cp is searched
+MISS_MAX_SELF_SAC_SEE = -2  # hanging >= 2 pawns on the destination square stays Mistake/Blunder
 PHASES = ["opening", "middlegame", "endgame"]
 
 
@@ -403,19 +410,39 @@ def build_review(
         second = infos[i]["second_cp"]
         gap = (w_before - win_percent(_mover(second, color))) if second is not None else None
 
+        recapture = i > 0 and is_recapture(positions[i - 1], played[i - 1], pos, mv)
+        mv_see = see(pos, mv)
+
         if after.epd() in book and loss <= 5:
             label, acc = "Book", 100.0
-        elif loss <= 2 and see(pos, mv) <= BRILLIANT_SEE and w_before < 90 and w_after >= 45 and not mv.promotion:
+        elif (
+            is_best
+            and not recapture
+            and mv_see <= BRILLIANT_SEE
+            and BRILLIANT_RANGE[0] <= w_before <= BRILLIANT_RANGE[1]
+            and w_after >= 45
+            and not mv.promotion
+            and gap is not None
+            and gap >= BRILLIANT_GAP
+        ):
             label = "Brilliant"
         elif (
             is_best
             and gap is not None
             and gap >= GREAT_GAP
             and GREAT_RANGE[0] <= w_before <= GREAT_RANGE[1]
-            and not (i > 0 and is_recapture(positions[i - 1], played[i - 1], pos, mv))
+            and not recapture
+            and not (pos.is_capture(mv) and mv_see >= GREAT_OBVIOUS_CAPTURE_SEE)
+            and not (pos.is_check() and pos.legal_moves.count() < GREAT_MIN_CHECK_ESCAPES)
         ):
             label = "Great"
-        elif label in ("Mistake", "Blunder") and prev_loss >= 10 and w_before >= 50 and w_after >= 50:
+        elif (
+            label in ("Mistake", "Blunder")
+            and prev_loss >= 10
+            and w_before >= 50
+            and w_after >= 50
+            and mv_see > MISS_MAX_SELF_SAC_SEE
+        ):
             label = "Miss"
 
         phase_floor = max(phase_floor, PHASES.index(game_phase(pos)))

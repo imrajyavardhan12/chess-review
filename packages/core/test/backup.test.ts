@@ -149,6 +149,33 @@ describe('device backup export and import', () => {
     expect(restored.aliases).toEqual({ [sample.id]: expectedId })
   })
 
+  it('rebuilds v4, v5, and v6 backups in place to v7 with aliases and fresh-equal labels', async () => {
+    const book = realBook()
+    const base = await sampleReview()
+    const v7Id = await reviewKey(base.pgn, base.review.settings)
+
+    for (const oldVersion of [4, 5, 6] as const) {
+      const oldId = await reviewKey(base.pgn, base.review.settings, oldVersion)
+      const oldEntry: BackupReviewEntry = {
+        ...base,
+        id: oldId,
+        review: { ...base.review, schemaVersion: oldVersion },
+      }
+      const puz = samplePuzzle({ gameId: oldId })
+      const text = exportBackup([oldEntry], [puz], '2026-12-24T00:00:00.000Z')
+      const restored = await importBackup(text, async () => book)
+      expect(restored.rebuiltReviews).toBe(1)
+      expect(restored.skippedReviews).toBe(0)
+      expect(restored.reviews[0]!.id).toBe(v7Id)
+      expect(restored.reviews[0]!.review.schemaVersion).toBe(ANALYSIS_VERSION)
+      expect(restored.reviews[0]!.review.moves.map((m) => m.label)).toEqual(
+        base.review.moves.map((m) => m.label),
+      )
+      expect(restored.puzzles[0]!.gameId).toBe(v7Id)
+      expect(restored.aliases).toEqual({ [oldId]: v7Id })
+    }
+  })
+
   it('skips and counts unrebuildable older reviews in a backup, keeps current-version strict, and fails on book fetch error', async () => {
     const sample = JSON.parse(readFileSync(new URL('./v5-sample.json', import.meta.url), 'utf8')) as {
       id: string

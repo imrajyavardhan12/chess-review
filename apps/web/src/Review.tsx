@@ -715,7 +715,7 @@ function explain(m: Move, side: string, opening: string, tactic: Explanation | n
     case 'Brilliant':
       return tactic
         ? tactic.text
-        : 'A sacrifice that works out. The engine rates it among the best moves in the position.'
+        : 'A sacrifice that works out — the engine’s top choice in a contested position.'
     case 'Great': {
       const gap = m.gap ? ` The next best would have cost ${side} ${Math.round(m.gap)}% of win chance.` : ''
       return tactic ? `${tactic.text}${gap}` : `The only move that held the position.${gap}`

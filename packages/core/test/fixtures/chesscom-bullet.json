@@ -2881,7 +2881,7 @@
     "loss": 0.0,
     "cp_loss": 0,
     "accuracy": 100.0,
-    "label": "Great",
+    "label": "Best",
     "phase": "middlegame",
     "gap": 59.7
    },
@@ -3982,12 +3982,12 @@
    "white": {
     "Book": 1,
     "Good": 7,
-    "Best": 29,
+    "Best": 30,
     "Excellent": 10,
     "Inaccuracy": 9,
     "Mistake": 4,
     "Miss": 4,
-    "Great": 3,
+    "Great": 2,
     "Blunder": 1
    },
    "black": {

@@ -1967,7 +1967,7 @@
     "loss": 0.0,
     "cp_loss": 0,
     "accuracy": 100.0,
-    "label": "Great",
+    "label": "Best",
     "phase": "middlegame",
     "gap": 32.7
    },
@@ -2001,7 +2001,7 @@
     "loss": 0.0,
     "cp_loss": 0,
     "accuracy": 100.0,
-    "label": "Great",
+    "label": "Best",
     "phase": "middlegame",
     "gap": 41.3
    },
@@ -2120,7 +2120,7 @@
     "loss": 0.0,
     "cp_loss": 0,
     "accuracy": 100.0,
-    "label": "Great",
+    "label": "Best",
     "phase": "middlegame",
     "gap": 45.0
    },
@@ -2290,7 +2290,7 @@
     "loss": 0.0,
     "cp_loss": 0,
     "accuracy": 100.0,
-    "label": "Brilliant",
+    "label": "Best",
     "phase": "endgame",
     "gap": null
    },
@@ -2324,7 +2324,7 @@
     "loss": 0.0,
     "cp_loss": 0,
     "accuracy": 100.0,
-    "label": "Brilliant",
+    "label": "Best",
     "phase": "endgame",
     "gap": null
    },
@@ -2574,19 +2574,19 @@
   "counts": {
    "white": {
     "Book": 4,
-    "Best": 19,
+    "Best": 22,
     "Inaccuracy": 1,
     "Excellent": 7,
     "Good": 3,
-    "Brilliant": 5,
-    "Great": 5
+    "Brilliant": 3,
+    "Great": 4
    },
    "black": {
     "Book": 3,
     "Excellent": 5,
-    "Best": 22,
+    "Best": 24,
     "Good": 3,
-    "Great": 8,
+    "Great": 6,
     "Inaccuracy": 2
    }
   },

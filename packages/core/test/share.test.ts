@@ -112,6 +112,19 @@ describe('share payload pack and unpack', () => {
     expect(rebuilt.review.moves.map((m) => m.label)).toEqual(review.moves.map((m) => m.label))
   })
 
+  it('rebuilds v4, v5, and v6 share payloads for kasparov-topalov-1999 to v7 with zero engine calls', async () => {
+    const { pgn, review } = buildFromFixture('kasparov-topalov-1999.json', true)
+    const v7Id = await reviewKey(pgn, review.settings)
+    for (const oldVersion of [4, 5, 6] as const) {
+      const oldPayload = { ...packSharePayload(pgn, review), av: oldVersion }
+      const unpacked = await unpackSharePayload(oldPayload, book)
+      expect(unpacked.id).toBe(v7Id)
+      expect(unpacked.review.schemaVersion).toBe(ANALYSIS_VERSION)
+      expect(unpacked.review.moves.map((m) => m.label)).toEqual(review.moves.map((m) => m.label))
+      expect(unpacked.review.counts).toEqual(review.counts)
+    }
+  })
+
   it('rebuilds a real v5 share payload under v6 Miss rules with zero engine calls', async () => {
     const sample = JSON.parse(readFileSync(new URL('./v5-sample.json', import.meta.url), 'utf8')) as {
       id: string

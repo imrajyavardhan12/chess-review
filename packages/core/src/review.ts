@@ -1,15 +1,20 @@
-import { positionKey, sanOf, turnOf } from './chess-util'
+import { isCheckWithFewerThan, positionKey, sanOf, turnOf } from './chess-util'
 import type { OpeningBook } from './book'
 import type { ParsedGame, ParsedMove } from './pgn'
 import { gamePhase, phaseIndex } from './phase'
 import {
   ANALYSIS_VERSION,
   BOOK_MAX_LOSS,
+  BRILLIANT_GAP,
+  BRILLIANT_RANGE,
   BRILLIANT_SEE,
   GREAT_GAP,
+  GREAT_MIN_CHECK_ESCAPES,
+  GREAT_OBVIOUS_CAPTURE_SEE,
   GREAT_RANGE,
   LOSS_THRESHOLDS,
   MATE_CP,
+  MISS_MAX_SELF_SAC_SEE,
 } from './rules'
 import { see } from './see'
 import {
@@ -94,16 +99,23 @@ export function buildReview(
     let label = classifyByLoss(loss, isBest)
     const prevLoss = moves.length ? moves[moves.length - 1]!.loss : 0
     const gap = cur.secondCp === null ? null : wBefore - winPercent(moverPov(cur.secondCp, color))
+    const recapture = isRecapture(game.moves[i - 1], mv)
+    let cachedSee: number | undefined
+    const mvSee = () => (cachedSee ??= see(mv.fenBefore, mv.uci))
 
     if (book.has(mv.fenAfter) && loss <= BOOK_MAX_LOSS) {
       label = 'Book'
       accuracy = 100
     } else if (
-      loss <= 2 &&
-      see(mv.fenBefore, mv.uci) <= BRILLIANT_SEE &&
-      wBefore < 90 &&
+      isBest &&
+      !recapture &&
+      wBefore >= BRILLIANT_RANGE[0] &&
+      wBefore <= BRILLIANT_RANGE[1] &&
       wAfter >= 45 &&
-      !mv.promotion
+      !mv.promotion &&
+      gap !== null &&
+      gap >= BRILLIANT_GAP &&
+      mvSee() <= BRILLIANT_SEE
     ) {
       label = 'Brilliant'
     } else if (
@@ -112,14 +124,17 @@ export function buildReview(
       gap >= GREAT_GAP &&
       wBefore >= GREAT_RANGE[0] &&
       wBefore <= GREAT_RANGE[1] &&
-      !isRecapture(game.moves[i - 1], mv)
+      !recapture &&
+      !(mv.san.includes('x') && mvSee() >= GREAT_OBVIOUS_CAPTURE_SEE) &&
+      !isCheckWithFewerThan(mv.fenBefore, GREAT_MIN_CHECK_ESCAPES)
     ) {
       label = 'Great'
     } else if (
       (label === 'Mistake' || label === 'Blunder') &&
       prevLoss >= 10 &&
       wBefore >= 50 &&
-      wAfter >= 50
+      wAfter >= 50 &&
+      mvSee() > MISS_MAX_SELF_SAC_SEE
     ) {
       label = 'Miss'
     }
