@@ -3204,7 +3204,7 @@
     "loss": 0.0,
     "cp_loss": 0,
     "accuracy": 100.0,
-    "label": "Great",
+    "label": "Best",
     "phase": "endgame",
     "gap": 36.6
    },
@@ -4271,9 +4271,9 @@
    "white": {
     "Inaccuracy": 5,
     "Excellent": 23,
-    "Best": 34,
+    "Best": 35,
     "Good": 6,
-    "Great": 3,
+    "Great": 2,
     "Mistake": 2
    },
    "black": {
