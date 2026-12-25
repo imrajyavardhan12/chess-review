@@ -1,5 +1,6 @@
 import { HASH_MB } from '@chessreview/core'
 import { UciEngine, defaultConcurrency, workerTransport } from '@chessreview/engine'
+import { assertEngineAvailable, type CapabilityEnv } from '../capabilities'
 import { EngineHost } from './engine-host'
 import { EngineNotInstalled, FULL_ENGINE_ID, FullEngineStore, manifestFrom } from './full-engine'
 
@@ -27,7 +28,8 @@ export function fullEngineWorkers(cores: number, deviceMemoryGb: number | undefi
   return Math.max(1, Math.min(2, cores))
 }
 
-export function createEngineHost(id: string = ENGINE_ID): EngineHost {
+export function createEngineHost(id: string = ENGINE_ID, env: CapabilityEnv = globalThis): EngineHost {
+  assertEngineAvailable(env)
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
   const cores = defaultConcurrency(navigator.hardwareConcurrency, memory)
   if (id !== FULL_ENGINE_ID) {

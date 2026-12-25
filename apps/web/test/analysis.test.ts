@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AnalysisAborted, type AnalyseRequest } from '@chessreview/core'
 import type { PoolEngine } from '@chessreview/engine'
+import { EngineUnavailable } from '../src/capabilities'
 import { LiveAnalysis } from '../src/services/analysis'
 import { EngineHost } from '../src/services/engine-host'
 
@@ -56,5 +57,14 @@ describe('LiveAnalysis', () => {
     await expect(live.analyse(START, limits, ctl.signal)).rejects.toBeInstanceOf(AnalysisAborted)
     await live.analyse(START, limits)
     expect(calls).toHaveLength(1)
+  })
+
+  it('rejects with EngineUnavailable from a lazy host provider without caching, while still scoring mate', async () => {
+    const live = new LiveAnalysis(() => {
+      throw new EngineUnavailable(['wasm'])
+    })
+    const mated = await live.analyse('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3', limits)
+    expect(mated.eval).toEqual({ cp: -10_000, mate: 0 })
+    await expect(live.analyse(START, limits)).rejects.toBeInstanceOf(EngineUnavailable)
   })
 })
