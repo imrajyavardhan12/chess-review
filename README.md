@@ -58,14 +58,14 @@ dependency build script allowed in `pnpm-workspace.yaml`); `predev` and `prebuil
 Win chance comes from the engine evaluation (the Lichess formula). A move is labelled by how much win chance
 it gave up:
 
-| Label                          | Rule                                                                                       |
-| ------------------------------ | ------------------------------------------------------------------------------------------ |
-| Brilliant                      | within 2% of best, gives up 2+ pawns by exchange, game not already decided (45–90%)        |
-| Great                          | the best move, runner-up 20%+ worse, in a contested position (25–75%), and not a recapture |
-| Book                           | the position is on a known opening line                                                    |
-| Best / Excellent / Good        | engine's choice / gave up up to 2% / up to 5%                                              |
-| Inaccuracy / Mistake / Blunder | gave up up to 10% / 20% / more                                                             |
-| Miss                           | a mistake or blunder right after the opponent made one (10%+), staying at least even       |
+| Label                          | Rule                                                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Brilliant                      | the best move, gives up 2+ pawns by exchange, beats runner-up by 4%+, contested (25–75%), not a recapture                      |
+| Great                          | the best move, runner-up 20%+ worse, contested (25–75%), not a recapture, obvious capture (2+ pawns), or 1–2 move check escape |
+| Book                           | the position is on a known opening line                                                                                        |
+| Best / Excellent / Good        | engine's choice / gave up up to 2% / up to 5%                                                                                  |
+| Inaccuracy / Mistake / Blunder | gave up up to 10% / 20% / more                                                                                                 |
+| Miss                           | a mistake or blunder right after the opponent made one (10%+), staying at least even and not hanging material                  |
 
 For mistakes, blunders, misses, great and brilliant moves the review also says _why_, when the
 engine's own lines show it: a piece left hanging, a fork, pin, skewer, discovered attack, trapped

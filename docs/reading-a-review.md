@@ -52,9 +52,15 @@ go.
 - **The engine judges the position, not what you could see.** A move can be the only good one and still be
   hard to find; the review says what it was, not how hard it was. The clock analysis shows where you were
   short of time.
+- **Brilliant and Great require a contested position.** Both apply only when win chance before the move is
+  between 25% and 75%, and neither fires on a recapture. A Brilliant move must be the engine's top choice,
+  sacrifice at least 2 pawns on the exchange while staying at least 45% afterwards, and beat the runner-up
+  by at least 4% of win chance. A Great move must beat the runner-up by 20% or more and excludes obvious
+  captures of hanging pieces (2+ pawns) and check escapes with only one or two legal moves.
 - **"Miss" is about the opponent's mistake.** It marks a mistake or blunder made right after the opponent's own
-  error (10 points or more), when you started and finished at least even (50% win chance or more). It is the
-  chance you were given and did not take; if the move leaves you worse than even, it stays a Mistake or Blunder.
+  error (10 points or more), when you started and finished at least even (50% win chance or more) and the move
+  played does not itself hang 2 or more pawns on its destination square. It is the chance you were given and
+  did not take; if the move leaves you worse than even or hangs material outright, it stays a Mistake or Blunder.
 - **Book moves count as perfect.** A move is Book when the position is on a known opening line and the move
   gave up no more than 5 points. It scores 100% accuracy even if the engine's choice was slightly better.
 

@@ -19,14 +19,14 @@ export const META: Record<Label, { color: string; text: string; fg: string; glyp
     text: 'var(--t-brilliant)',
     fg: '#fff',
     glyph: GLYPH.Brilliant,
-    help: 'A sacrifice that works out, in a position that was not already decided',
+    help: 'A top-choice sacrifice that clearly beats the next best move, in a contested position',
   },
   Great: {
     color: '#4c7fd6',
     text: 'var(--t-great)',
     fg: '#fff',
     glyph: GLYPH.Great,
-    help: 'The only move that held the position: the next best was 20% or more worse (taking back a piece doesn’t count)',
+    help: 'The only move that held a contested position: the next best was 20% or more worse (recaptures, obvious captures and forced check escapes don’t count)',
   },
   Book: {
     color: '#9c7b5a',
@@ -75,7 +75,7 @@ export const META: Record<Label, { color: string; text: string; fg: string; glyp
     text: 'var(--t-miss)',
     fg: '#fff',
     glyph: GLYPH.Miss,
-    help: 'A mistake right after the opponent made one: the chance was there and went unused',
+    help: 'A mistake right after the opponent made one that still leaves you at least even and does not hang material',
   },
   Blunder: {
     color: '#c8403c',

@@ -6,7 +6,24 @@ versions are the root `package.json` version. A change to the review rules also 
 
 ## Unreleased
 
-Nothing yet.
+Upgrading: stored reviews, unfinished requests, backups, review files, and share links from v4–v6 are
+re-labelled once in place under the v7 Brilliant, Great, and Miss rules on first load, with no engine
+re-analysis.
+
+### Changed
+
+- Tightened the **Brilliant**, **Great**, and **Miss** rules (`ANALYSIS_VERSION` 6 → 7,
+  [ADR 0013](docs/adr/0013-label-rules-v7.md), validated in [docs/label-rules-v7.md](docs/label-rules-v7.md)):
+  - **Brilliant** now requires the engine's top move (`is_best`), excludes recaptures, applies in contested
+    positions (`25–75%` win chance, matching Great), and requires beating the runner-up by at least `4%`
+    of win chance (`123 → 31` across the 1,000-game corpus).
+  - **Great** now excludes obvious captures of hanging pieces (`see >= 2`) and check escapes with 2 or fewer
+    legal moves (`912 → 694` across the corpus).
+  - **Miss** now excludes moves that hang 2 or more pawns on their own destination square (`see <= -2`),
+    leaving them as Mistake or Blunder (`878 → 862` across the corpus).
+  - Stored v4, v5, and v6 reviews, unfinished requests, Train puzzle labels, backups, `.chessreview.json`
+    files, and `#/share/` links rebuild in place to v7 with zero Stockfish runs and preserve `#/review/<id>`
+    link aliases (IndexedDB stays at v4).
 
 ## 0.5.0 - 2026-12-24
 
