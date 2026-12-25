@@ -156,12 +156,31 @@ export class EnginePool implements Engine {
 const WORKER_MB = 130
 
 /**
- * A sensible worker count: leave a core for the UI, never below one, and keep the engines within
- * a quarter of the memory the device reports (`navigator.deviceMemory`, in GB, where available).
+ * Lite-engine worker cap when `navigator.deviceMemory` is unavailable on a coarse-pointer device
+ * (e.g. iOS/iPadOS Safari, where WebKit enforces tight per-tab Jetsam limits). Named so it can
+ * be tuned after real-device memory measurements.
  */
-export function defaultConcurrency(hardwareConcurrency: number | undefined, deviceMemoryGb?: number): number {
-  const byCores = Math.min(6, (hardwareConcurrency ?? 4) - 1)
-  const byMemory =
-    deviceMemoryGb === undefined ? Infinity : Math.floor((deviceMemoryGb * 1024) / 4 / WORKER_MB)
-  return Math.max(1, Math.min(byCores, byMemory))
+export const UNKNOWN_MEMORY_COARSE_WORKERS = 1
+
+/** Lite-engine worker ceiling when `navigator.deviceMemory` is unavailable on a fine-pointer desktop browser. */
+export const UNKNOWN_MEMORY_FINE_MAX_WORKERS = 4
+
+/**
+ * A sensible worker count: leave a core for the UI, never below one. When the browser reports
+ * `navigator.deviceMemory` (in GB), keep workers within a quarter of reported RAM. When memory is
+ * unknown (Safari, Firefox), cap coarse-pointer devices tightly and bound fine-pointer desktops.
+ */
+export function defaultConcurrency(
+  hardwareConcurrency: number | undefined,
+  deviceMemoryGb?: number,
+  coarsePointer = false,
+): number {
+  if (deviceMemoryGb !== undefined) {
+    const byCores = Math.min(6, (hardwareConcurrency ?? 4) - 1)
+    const byMemory = Math.floor((deviceMemoryGb * 1024) / 4 / WORKER_MB)
+    return Math.max(1, Math.min(byCores, byMemory))
+  }
+  if (coarsePointer) return UNKNOWN_MEMORY_COARSE_WORKERS
+  const byCores = Math.min(UNKNOWN_MEMORY_FINE_MAX_WORKERS, (hardwareConcurrency ?? 4) - 1)
+  return Math.max(1, byCores)
 }

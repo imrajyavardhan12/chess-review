@@ -223,23 +223,29 @@ describe('EnginePool', () => {
 
 describe('defaultConcurrency', () => {
   it.each([
-    [undefined, 3],
-    [1, 1],
-    [2, 1],
-    [4, 3],
-    [8, 6],
-    [64, 6],
-  ])('%s cores -> %s workers', (cores, expected) => {
-    expect(defaultConcurrency(cores)).toBe(expected)
-  })
-
-  it.each([
-    [0.5, 1],
-    [1, 1],
-    [2, 3],
-    [4, 6],
-    [8, 6],
-  ])('keeps engines within a quarter of %s GB of memory: %s workers on 8 cores', (gb, expected) => {
-    expect(defaultConcurrency(8, gb)).toBe(expected)
+    // Known deviceMemory: behaviour unchanged regardless of pointer coarseness.
+    [8, 0.5, false, 1],
+    [8, 1, false, 1],
+    [8, 2, false, 3],
+    [8, 4, false, 6],
+    [8, 8, false, 6],
+    [8, 4, true, 6],
+    [4, 2, true, 3],
+    [1, 8, false, 1],
+    // Unknown memory + fine pointer: core-based count capped at 4.
+    [undefined, undefined, false, 3],
+    [1, undefined, false, 1],
+    [2, undefined, false, 1],
+    [4, undefined, false, 3],
+    [5, undefined, false, 4],
+    [8, undefined, false, 4],
+    [64, undefined, false, 4],
+    // Unknown memory + coarse pointer (e.g. iOS/iPadOS Safari): capped at 1.
+    [undefined, undefined, true, 1],
+    [1, undefined, true, 1],
+    [6, undefined, true, 1],
+    [16, undefined, true, 1],
+  ])('cores=%s, memory=%s GB, coarse=%s -> %s workers', (cores, memoryGb, coarse, expected) => {
+    expect(defaultConcurrency(cores, memoryGb, coarse)).toBe(expected)
   })
 })

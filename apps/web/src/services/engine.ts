@@ -18,18 +18,42 @@ export const engineIdFor = (choice: 'standard' | 'accurate'): string =>
 
 const scriptUrl = (id: string) => new URL(`${import.meta.env.BASE_URL}engine/${id}.js`, document.baseURI)
 
+/** Full-engine worker cap when `navigator.deviceMemory` is unavailable on a coarse-pointer device. */
+export const FULL_ENGINE_COARSE_WORKERS = 1
+
+/** True when the primary input is a coarse pointer (touch screen); falls back to false if `matchMedia` is absent. */
+export function isCoarsePointer(
+  mm: ((query: string) => { matches: boolean }) | undefined = typeof matchMedia === 'function'
+    ? matchMedia
+    : undefined,
+): boolean {
+  if (typeof mm !== 'function') return false
+  try {
+    return Boolean(mm('(pointer: coarse)').matches)
+  } catch {
+    return false
+  }
+}
+
 /**
  * The full engine holds its network in memory per worker (about 500 MB each, against 130 MB for the
- * lite one), so it runs on at most two workers, and one where the device reports 4 GB or less.
+ * lite one), so it runs on at most two workers, one where the device reports 4 GB or less, and one
+ * on coarse-pointer devices that do not report `deviceMemory`.
  */
-export function fullEngineWorkers(cores: number, deviceMemoryGb: number | undefined): number {
+export function fullEngineWorkers(
+  cores: number,
+  deviceMemoryGb: number | undefined,
+  coarsePointer = false,
+): number {
   if (deviceMemoryGb !== undefined && deviceMemoryGb <= 4) return 1
+  if (deviceMemoryGb === undefined && coarsePointer) return FULL_ENGINE_COARSE_WORKERS
   return Math.max(1, Math.min(2, cores))
 }
 
 export function createEngineHost(id: string = ENGINE_ID): EngineHost {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
-  const cores = defaultConcurrency(navigator.hardwareConcurrency, memory)
+  const coarse = isCoarsePointer()
+  const cores = defaultConcurrency(navigator.hardwareConcurrency, memory, coarse)
   if (id !== FULL_ENGINE_ID) {
     return new EngineHost(() => UciEngine.start(workerTransport(scriptUrl(id)), { hashMb: HASH_MB }), cores)
   }
@@ -42,6 +66,6 @@ export function createEngineHost(id: string = ENGINE_ID): EngineHost {
       url.hash = encodeURIComponent(wasm)
       return UciEngine.start(workerTransport(url), { hashMb: HASH_MB })
     },
-    fullEngineWorkers(cores, memory),
+    fullEngineWorkers(cores, memory, coarse),
   )
 }
