@@ -6,9 +6,13 @@ versions are the root `package.json` version. A change to the review rules also 
 
 ## Unreleased
 
-Upgrading: stored reviews, unfinished requests, backups, review files, and share links from v4–v6 are
-re-labelled once in place under the v7 Brilliant, Great, and Miss rules on first load, with no engine
-re-analysis.
+Nothing yet.
+
+## 0.6.0 - 2026-12-25
+
+Upgrading: stored reviews, unfinished requests, backups, review files and share links from 0.5.0 (analysis
+versions 4–6) are re-labelled once in place under the v7 Brilliant, Great and Miss rules on first load, with
+no engine re-analysis.
 
 ### Changed
 
