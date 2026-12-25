@@ -749,4 +749,66 @@ describe('upgrading from earlier storage versions', () => {
       expect((await store.getReview(v6Id))?.review.schemaVersion).toBe(ANALYSIS_VERSION)
     }
   })
+
+  it('upgrades stored v4, v5, and v6 reviews to v7 in place with zero engine calls and collapses v5 -> v6 -> v7 aliases', async () => {
+    const sample = JSON.parse(
+      readFileSync(new URL('../../../packages/core/test/v5-sample.json', import.meta.url), 'utf8'),
+    ) as { id: string; pgn: string; review: Review }
+    const bookData = JSON.parse(
+      readFileSync(new URL('../../../packages/core/src/data/openings.json', import.meta.url), 'utf8'),
+    ) as BookData
+    const book = createBook(bookData)
+
+    const v4Pgn = `[Round "4"]\n${sample.pgn}`
+    const v5Pgn = sample.pgn
+    const v6Pgn = `[Round "6"]\n${sample.pgn}`
+    const v4Id = await reviewKey(v4Pgn, sample.review.settings, 4)
+    const v5Id = sample.id
+    const v6AliasFromV5 = await reviewKey(v5Pgn, sample.review.settings, 6)
+    const v6Id = await reviewKey(v6Pgn, sample.review.settings, 6)
+
+    const expectedV4ToV7 = await reviewKey(v4Pgn, sample.review.settings)
+    const expectedV5ToV7 = await reviewKey(v5Pgn, sample.review.settings)
+    const expectedV6ToV7 = await reviewKey(v6Pgn, sample.review.settings)
+
+    const store = await indexedDbStore(`v4-v5-v6-to-v7-${Math.random()}`)
+    const v4Rev: Review = {
+      ...sample.review,
+      schemaVersion: 4,
+      headers: { ...sample.review.headers, Round: '4' },
+    }
+    const v6RevForV5: Review = { ...sample.review, schemaVersion: 6 }
+    const v6Rev: Review = {
+      ...sample.review,
+      schemaVersion: 6,
+      headers: { ...sample.review.headers, Round: '6' },
+    }
+
+    // Seed a v4 review, a v6 review that already had a v5 -> v6 alias, and a fresh v6 review.
+    await store.putReview({ id: v4Id, pgn: v4Pgn, review: v4Rev, summary: summarize(v4Rev), createdAt: 1 })
+    await store.putReview(
+      {
+        id: v6AliasFromV5,
+        pgn: v5Pgn,
+        review: v6RevForV5,
+        summary: summarize(v6RevForV5),
+        createdAt: 2,
+      },
+      { [v5Id]: v6AliasFromV5 },
+    )
+    await store.putReview({ id: v6Id, pgn: v6Pgn, review: v6Rev, summary: summarize(v6Rev), createdAt: 3 })
+
+    const res = await store.pruneStale(async () => book, sample.review.settings.engine)
+    expect(res).toEqual({ rebuilt: 3, pruned: 0 })
+
+    // All three resolve cleanly to their v7 ids, including the two-hop v5 -> v6 -> v7 alias.
+    expect(await store.resolveId(v4Id)).toBe(expectedV4ToV7)
+    expect(await store.resolveId(v5Id)).toBe(expectedV5ToV7)
+    expect(await store.resolveId(v6AliasFromV5)).toBe(expectedV5ToV7)
+    expect(await store.resolveId(v6Id)).toBe(expectedV6ToV7)
+
+    for (const id of [expectedV4ToV7, expectedV5ToV7, expectedV6ToV7]) {
+      expect((await store.getReview(id))?.review.schemaVersion).toBe(ANALYSIS_VERSION)
+    }
+  })
 })

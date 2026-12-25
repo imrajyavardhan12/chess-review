@@ -550,7 +550,7 @@ test('upgrades a real v5 review in place with zero engine work, keeps old links 
     db.close()
   }, sample)
 
-  // Open an old v5 bookmark with ?ply=5 (which was Miss in v5 and is Blunder in v6).
+  // Open an old v5 bookmark with ?ply=5 (which was Miss in v5 and is Blunder in v6+).
   await page.goto(`/#/review/${sample.id}?ply=5`)
   await expect(page.locator('.comment h2')).toHaveText('3. exd6')
   await expect(page.locator('.comment .why b')).toHaveText('Blunder.')
@@ -558,7 +558,7 @@ test('upgrades a real v5 review in place with zero engine work, keeps old links 
     0,
   )
 
-  // Downloading the review file from an old v5 bookmark must export the stored v6 id so it can be re-imported.
+  // Downloading the review file from an old v5 bookmark must export the stored v7 id so it can be re-imported.
   await page.getByRole('tab', { name: 'Report' }).click()
   const jsonDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Review file' }).click()
@@ -567,7 +567,7 @@ test('upgrades a real v5 review in place with zero engine work, keeps old links 
     review: { schemaVersion: number }
   }
   expect(downloaded.id).not.toBe(sample.id)
-  expect(downloaded.review.schemaVersion).toBe(6)
+  expect(downloaded.review.schemaVersion).toBe(7)
 
   // Delete the review from the Report tab; revisiting the old v5 bookmark must report it missing.
   await page.getByRole('button', { name: 'Remove from this device' }).click()

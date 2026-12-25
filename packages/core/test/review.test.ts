@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ANALYSIS_VERSION,
   buildReview,
   classifyByLoss,
   createBook,
   emptyBook,
   openingFromHeaders,
   parseGame,
+  rebuildReview,
+  reviewKey,
   type EngineRecord,
+  type Review,
   type ReviewSettings,
 } from '../src'
+import { readFixture, realBook } from './helpers'
 
 const settings: ReviewSettings = { depth: 1, nodes: 1, hashMb: 1, engine: 'test' }
 const rec = (cp: number, best: string | null, secondCp: number | null = null): EngineRecord => ({
@@ -183,20 +188,131 @@ describe('buildReview rules', () => {
     expect(narrow.moves[0]!.label).toBe('Best') // runner-up is nearly as good
   })
 
-  it('gives Brilliant for a near-best sacrifice that is not already decided, and not for a safe move', () => {
+  it('gives Brilliant only for a top-choice non-recapture sacrifice in 25–75% beating the runner-up by 4%+', () => {
     const sac = parseGame('[SetUp "1"]\n[FEN "4k3/8/3p4/8/8/8/5B2/4K3 w - - 0 1"]\n\n1. Bc5 *')
-    expect(buildReview(sac, [rec(0, 'f2c5'), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
+    // Best move, SEE -3, 50% -> 50%, runner-up -110cp (~40%, gap ~10%) -> Brilliant.
+    expect(buildReview(sac, [rec(0, 'f2c5', -110), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
       'Brilliant',
     )
-    // Same move, but the position was already overwhelmingly winning: not brilliant.
-    expect(buildReview(sac, [rec(900, 'f2c5'), rec(900, null)], emptyBook, settings).moves[0]!.label).toBe(
+    // Not engine #1 even with 0 loss -> Excellent, not Brilliant.
+    expect(buildReview(sac, [rec(0, 'f2e3', -110), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
+      'Excellent',
+    )
+    // Runner-up gap < 4% (50% vs 48.2%) -> Best.
+    expect(buildReview(sac, [rec(0, 'f2c5', -20), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
       'Best',
     )
-    // A safe developing move is never a sacrifice.
+    // Missing runner-up gap -> Best.
+    expect(buildReview(sac, [rec(0, 'f2c5', null), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
+      'Best',
+    )
+    // Already above 75% (350cp -> ~78.4%) -> Best, not Brilliant.
+    expect(buildReview(sac, [rec(350, 'f2c5', 0), rec(350, null)], emptyBook, settings).moves[0]!.label).toBe(
+      'Best',
+    )
+    // Recapture with SEE <= -2 -> Best, not Brilliant.
+    const recap = parseGame('[SetUp "1"]\n[FEN "4k3/8/5np1/7P/8/8/8/4K2R b - - 0 1"]\n\n1... Nxh5 2. Rxh5 *')
+    expect(
+      buildReview(recap, [rec(0, 'f6h5'), rec(0, 'h1h5', -150), rec(0, null)], emptyBook, settings).moves[1]!
+        .label,
+    ).toBe('Best')
+    // A safe developing move is never a sacrifice (becomes Great when gap >= 20%, never Brilliant).
     const quiet = parseGame('1. Nf3 *')
-    expect(buildReview(quiet, [rec(0, 'g1f3'), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
+    expect(
+      buildReview(quiet, [rec(0, 'g1f3', -300), rec(0, null)], emptyBook, settings).moves[0]!.label,
+    ).toBe('Great')
+  })
+
+  it('excludes obvious captures (SEE >= 2) and 2-legal-move check escapes from Great', () => {
+    const cap3 = parseGame('[SetUp "1"]\n[FEN "4k3/8/8/3n4/4P3/8/8/4K3 w - - 0 1"]\n\n1. exd5 *')
+    expect(buildReview(cap3, [rec(0, 'e4d5', -400), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
       'Best',
     )
+
+    const cap2 = parseGame('[SetUp "1"]\n[FEN "4k3/8/2p5/3n4/4P3/8/8/4K3 w - - 0 1"]\n\n1. exd5 *')
+    expect(buildReview(cap2, [rec(0, 'e4d5', -400), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
+      'Best',
+    )
+
+    const cap1 = parseGame('[SetUp "1"]\n[FEN "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1"]\n\n1. exd5 *')
+    expect(buildReview(cap1, [rec(0, 'e4d5', -400), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
+      'Great',
+    )
+
+    // 2 legal moves in check (Kg1, Rh3) -> Best.
+    const chk2 = parseGame('[SetUp "1"]\n[FEN "4k2r/8/8/8/8/5R2/6P1/7K w - - 0 1"]\n\n1. Kg1 *')
+    expect(buildReview(chk2, [rec(0, 'h1g1', -400), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
+      'Best',
+    )
+
+    // 3 legal moves in check (Kg1, Kg2, Rh3) -> Great.
+    const chk3 = parseGame('[SetUp "1"]\n[FEN "4k2r/8/8/8/8/5R2/8/7K w - - 0 1"]\n\n1. Kg1 *')
+    expect(buildReview(chk3, [rec(0, 'h1g1', -400), rec(0, null)], emptyBook, settings).moves[0]!.label).toBe(
+      'Great',
+    )
+  })
+
+  it('keeps Miss as Blunder or Mistake when the played move hangs material (SEE <= -2)', () => {
+    const hang = parseGame('[SetUp "1"]\n[FEN "4k3/8/3p4/8/8/8/5B2/4K3 b - - 0 1"]\n\n1... Kd7 2. Bc5 *')
+    expect(
+      buildReview(hang, [rec(0, null), rec(400, null), rec(50, null)], emptyBook, settings).moves[1]!.label,
+    ).toBe('Blunder')
+
+    const safe = parseGame('[SetUp "1"]\n[FEN "4k3/8/3p4/8/8/8/5B2/4K3 b - - 0 1"]\n\n1... Kd7 2. Bd4 *')
+    expect(
+      buildReview(safe, [rec(0, null), rec(400, null), rec(50, null)], emptyBook, settings).moves[1]!.label,
+    ).toBe('Miss')
+  })
+
+  it('rebuilds v4, v5, and v6 reviews to v7 with zero engine calls, deep-equal to a fresh v7 review', async () => {
+    const book = realBook()
+    for (const fixtureName of ['kasparov-topalov-1999.json', 'chesscom-bullet.json']) {
+      const fx = readFixture<{
+        pgn: string
+        settings: { depth: number; nodes: number; hash_mb: number }
+        infos: Array<{ cp: number; mate: number | null; best: string | null; second_cp: number | null }>
+      }>(fixtureName)
+      const fxSettings: ReviewSettings = {
+        depth: fx.settings.depth,
+        nodes: fx.settings.nodes,
+        hashMb: fx.settings.hash_mb,
+        engine: 'stockfish-19-lite-single',
+      }
+      const records: EngineRecord[] = fx.infos.map((i) => ({
+        cp: i.cp,
+        mate: i.mate,
+        best: i.best,
+        secondCp: i.second_cp,
+        pv: i.best ? [i.best] : [],
+      }))
+      const fresh = buildReview(parseGame(fx.pgn), records, book, fxSettings)
+      const freshId = await reviewKey(fx.pgn, fxSettings)
+      expect(fresh.schemaVersion).toBe(ANALYSIS_VERSION)
+
+      for (const oldVersion of [4, 5, 6] as const) {
+        // Simulate a stored v4/v5/v6 review whose stored move labels came from older rules (e.g. old Brilliant/Great/Miss).
+        const stale: Review = {
+          ...fresh,
+          schemaVersion: oldVersion,
+          moves: fresh.moves.map((m) =>
+            m.ply === 71 || m.ply === 73
+              ? { ...m, label: 'Brilliant' }
+              : m.ply === 52 || m.ply === 54 || m.ply === 61
+                ? { ...m, label: 'Great' }
+                : m,
+          ),
+        }
+        const rebuilt = await rebuildReview(fx.pgn, stale, book)
+        expect(rebuilt.id).toBe(freshId)
+        expect(rebuilt.review.schemaVersion).toBe(ANALYSIS_VERSION)
+        // Strip sub-1e-10 gap round-trip float noise from cpFromWinPercent(wBefore - gap) while proving exact field equality.
+        const norm = (r: Review) => ({
+          ...r,
+          moves: r.moves.map((m) => ({ ...m, gap: m.gap === null ? null : Number(m.gap.toFixed(9)) })),
+        })
+        expect(norm(rebuilt.review)).toEqual(norm(fresh))
+      }
+    }
   })
 
   it('marks Book moves, gives them full accuracy, and finds the opening name', () => {

@@ -21,6 +21,12 @@ export function legalUci(fen: string): string[] {
   return new Chess(fen).moves({ verbose: true }).map((m) => m.from + m.to + (m.promotion ?? ''))
 }
 
+/** True when the side to move is in check and has fewer than `minLegal` legal responses. */
+export function isCheckWithFewerThan(fen: string, minLegal: number): boolean {
+  const c = new Chess(fen)
+  return c.inCheck() && c.moves().length < minLegal
+}
+
 export function sanOf(fen: string, uci: string): string {
   const c = new Chess(fen)
   return c.move({

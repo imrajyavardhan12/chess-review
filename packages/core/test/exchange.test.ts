@@ -137,10 +137,48 @@ describe('JSON export and import', () => {
     expect(upgraded.id).not.toBe(sample.id)
     expect(upgraded.previousId).toBe(sample.id)
     expect(upgraded.review.schemaVersion).toBe(ANALYSIS_VERSION)
-    // Plies 5, 16, 17 were Miss in v5 with winAfter < 50; under v6 they become Blunder, Mistake, Mistake.
+    // Plies 5, 16, 17 were Miss in v5 with winAfter < 50; under v6+ they become Blunder, Mistake, Mistake.
     expect(upgraded.review.moves[4]!.label).toBe('Blunder')
     expect(upgraded.review.moves[15]!.label).toBe('Mistake')
     expect(upgraded.review.moves[16]!.label).toBe('Mistake')
+  })
+
+  it('rebuilds v4, v5, and v6 exported review files in place to v7, matching fresh v7 labels', async () => {
+    const book = realBook()
+    const fx = readFixture<Fixture>('kasparov-topalov-1999.json')
+    const settings: ReviewSettings = { depth: 16, nodes: 200_000, hashMb: 16, engine: 'fixture' }
+    const records: EngineRecord[] = fx.infos.map((i) => ({
+      cp: i.cp,
+      mate: i.mate,
+      best: i.best,
+      secondCp: i.second_cp,
+      pv: i.best ? [i.best] : [],
+    }))
+    const fresh = buildReview(parseGame(fx.pgn), records, book, settings)
+    const v7Id = await reviewKey(fx.pgn, settings)
+
+    for (const oldVersion of [4, 5, 6] as const) {
+      const oldId = await reviewKey(fx.pgn, settings, oldVersion)
+      const oldReview = {
+        ...fresh,
+        schemaVersion: oldVersion,
+        moves: fresh.moves.map((m) =>
+          m.ply === 71 || m.ply === 73
+            ? { ...m, label: 'Brilliant' as const }
+            : m.ply === 52 || m.ply === 54 || m.ply === 61
+              ? { ...m, label: 'Great' as const }
+              : m,
+        ),
+      }
+      const upgraded = await importJson(exportJson(oldId, fx.pgn, oldReview), async () => book)
+      expect(upgraded.id).toBe(v7Id)
+      expect(upgraded.previousId).toBe(oldId)
+      expect(upgraded.review.schemaVersion).toBe(ANALYSIS_VERSION)
+      expect(upgraded.review.moves.map((m) => m.label)).toEqual(fresh.moves.map((m) => m.label))
+      expect(upgraded.review.moves[46]!.label).toBe('Brilliant') // 24. Rxd4!! kept
+      expect(upgraded.review.moves[70]!.label).toBe('Best') // 36. Bf1 demoted
+      expect(upgraded.review.moves[51]!.label).toBe('Best') // 26... Kxa5 demoted
+    }
   })
 
   it('refuses files that are not reviews, or not this version, with a reason', async () => {
