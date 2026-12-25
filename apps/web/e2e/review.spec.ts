@@ -770,3 +770,20 @@ test('offers a privacy-preserving GitHub label-report link for any selected move
   expect(decodeURIComponent(queenSacHref!)).not.toMatch(/Morphy|Duke|Brunswick/i)
   expect(problems).toEqual([])
 })
+
+test('shows a calm unsupported-browser message with no console errors when WebAssembly is unavailable', async ({
+  page,
+}) => {
+  const problems = watchForProblems(page)
+  await page.addInitScript(() => {
+    delete (window as unknown as { WebAssembly?: unknown }).WebAssembly
+  })
+  await page.goto('/')
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('This browser can’t run chessreview')
+  await expect(alert).toContainText('WebAssembly')
+  await expect(alert).toContainText('Lockdown Mode')
+  await expect(alert).toContainText('16.4+')
+  expect(problems).toEqual([])
+})
