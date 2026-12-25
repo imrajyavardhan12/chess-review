@@ -727,3 +727,46 @@ test('reloads and finishes a running review if pageshow fires after a non-persis
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Morphy vs Duke of Brunswick')
   expect(problems).toEqual([])
 })
+
+test('offers a privacy-preserving GitHub label-report link for any selected move', async ({ page }) => {
+  const problems = watchForProblems(page)
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(OPERA)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.locator('.review')).toBeVisible()
+
+  // Start of the game has no selected move, so the label-report link is not shown.
+  const reportLink = page.getByRole('link', { name: /Label looks wrong\?.*GitHub/i })
+  await expect(reportLink).toHaveCount(0)
+
+  // Selecting move 1 (Book) shows the link with the starting FEN and no player names.
+  await page.getByRole('button', { name: /^e4/ }).first().click()
+  await expect(reportLink).toBeVisible()
+  await expect(reportLink).toHaveAttribute('target', '_blank')
+  await expect(reportLink).toHaveAttribute('rel', 'noopener noreferrer')
+
+  const firstHref = await reportLink.getAttribute('href')
+  expect(firstHref).toBeTruthy()
+  expect(firstHref!.startsWith('https://github.com/imrajyavardhan12/chess-review/issues/new?')).toBe(true)
+  const firstUrl = new URL(firstHref!)
+  expect(firstUrl.searchParams.get('template')).toBe('label_report.yml')
+  expect(firstUrl.searchParams.get('move')).toBe('e4')
+  expect(firstUrl.searchParams.get('fen')).toBe('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')
+  expect(firstUrl.searchParams.get('label')).toBeTruthy()
+  expect(firstUrl.searchParams.get('versions')).toMatch(/^app \d+\.\d+\.\d+, analysis v\d+$/)
+  expect(firstHref).not.toMatch(/Morphy|Duke|Brunswick/i)
+  expect(decodeURIComponent(firstHref!)).not.toMatch(/Morphy|Duke|Brunswick/i)
+
+  // Stepping to a later tactical move updates the link to that move's pre-move FEN.
+  await page.getByRole('button', { name: /^Qb8\+/ }).click()
+  const queenSacHref = await reportLink.getAttribute('href')
+  expect(queenSacHref).toBeTruthy()
+  expect(queenSacHref!.startsWith('https://github.com/imrajyavardhan12/chess-review/issues/new?')).toBe(true)
+  const queenSacUrl = new URL(queenSacHref!)
+  expect(queenSacUrl.searchParams.get('template')).toBe('label_report.yml')
+  expect(queenSacUrl.searchParams.get('move')).toBe('Qb8+')
+  expect(queenSacUrl.searchParams.get('fen')).toBe('4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 0 16')
+  expect(decodeURIComponent(queenSacHref!)).not.toMatch(/Morphy|Duke|Brunswick/i)
+  expect(problems).toEqual([])
+})

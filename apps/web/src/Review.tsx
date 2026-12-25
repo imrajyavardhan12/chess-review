@@ -20,6 +20,7 @@ import { explore, fenOf, lineMoves, play, stepTo, targets, type Exploration } fr
 import { cancelReview, downloadReview, useLiveEval, useReviewState } from './hooks'
 import { TimeChart } from './TimeChart'
 import { ERRORS, META, ORDER, evalText, isKeyMoment, isNotable } from './labels'
+import { labelReportUrl } from './labelReport'
 import { BOARDS, usePrefs } from './prefs'
 import { NAMED_PIECES, isLight, reducedMotion } from './pieces'
 import { getReviewService, type LiveEval } from './services'
@@ -759,6 +760,7 @@ function Commentary({
   goto: (p: number) => void
 }) {
   const side = move?.color === 'w' ? 'White' : 'Black'
+  const reportHref = move ? labelReportUrl(review, ply) : null
   const nav = (
     <span className="keynav" role="group" aria-label="Mistakes">
       <span className="keynav-label" aria-hidden="true">
@@ -828,23 +830,32 @@ function Commentary({
             </div>
           )}
           <ThinkTime review={review} ply={ply} />
-          {((move.bestUci && move.bestUci !== move.uci) || (tactic && tactic.line.length > 0)) && (
-            <div className="comment-actions">
-              {move.bestUci && move.bestUci !== move.uci && (
-                <button className="secondary" onClick={onToggleBest}>
-                  {bestShown ? 'Back to the game' : `Show ${move.bestSan} instead`}
-                </button>
-              )}
-              {tactic && tactic.line.length > 0 && (
-                <button
-                  className="link"
-                  onClick={() => onExplore(explore(tactic.fen, tactic.line, Math.max(0, tactic.at) + 1))}
-                >
-                  Step through it
-                </button>
-              )}
-            </div>
-          )}
+          <div className="comment-actions">
+            {move.bestUci && move.bestUci !== move.uci && (
+              <button className="secondary" onClick={onToggleBest}>
+                {bestShown ? 'Back to the game' : `Show ${move.bestSan} instead`}
+              </button>
+            )}
+            {tactic && tactic.line.length > 0 && (
+              <button
+                className="link"
+                onClick={() => onExplore(explore(tactic.fen, tactic.line, Math.max(0, tactic.at) + 1))}
+              >
+                Step through it
+              </button>
+            )}
+            {reportHref && (
+              <a
+                className="report-label"
+                href={reportHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Label looks wrong? Report on GitHub (opens in a new tab)"
+              >
+                Label looks wrong?
+              </a>
+            )}
+          </div>
         </>
       ) : (
         <>
