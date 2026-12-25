@@ -20,6 +20,7 @@ import {
   type Review,
 } from '@chessreview/core'
 import { EngineError, type PoolEngine } from '@chessreview/engine'
+import { EngineUnavailable } from '../src/capabilities'
 import { EngineHost } from '../src/services/engine-host'
 import { EngineNotInstalled } from '../src/services/full-engine'
 import { ReviewService, type JobState } from '../src/services/reviews'
@@ -1000,6 +1001,66 @@ describe('ReviewService', () => {
     } finally {
       errLog.mockRestore()
       host.shutdown()
+    }
+  })
+
+  it('refuses to start or persist a request when the engine is unavailable, while still opening saved reviews', async () => {
+    const { store, service: healthy } = setup()
+    const savedId = await healthy.start(PGN, 'quick')
+    await finish(healthy, savedId)
+
+    let engineCalls = 0
+    const unavailable = new ReviewService({
+      store,
+      engine: async () => {
+        engineCalls++
+        throw new EngineUnavailable(['wasm'])
+      },
+      checkEngine: () => {
+        throw new EngineUnavailable(['wasm'])
+      },
+      loadBook: async () => emptyBook,
+      engineId: 'fake',
+    })
+
+    // Already-saved review still opens with zero engine calls.
+    expect(await unavailable.start(PGN, 'quick')).toBe(savedId)
+    expect((await unavailable.open(savedId)).status).toBe('done')
+
+    // New game rejects with EngineUnavailable and persists no pending request.
+    const PGN2 = '[White "Ann"]\n[Black "Bob"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 *'
+    await expect(unavailable.start(PGN2, 'quick')).rejects.toBeInstanceOf(EngineUnavailable)
+    expect(await store.allRequests()).toEqual([])
+    expect(engineCalls).toBe(0)
+  })
+
+  it('reports EngineUnavailable without console.error when resuming a previously stored request', async () => {
+    const store = memoryStore()
+    const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 1 })
+
+    const unavailable = new ReviewService({
+      store,
+      engine: async () => {
+        throw new EngineUnavailable(['wasm'])
+      },
+      checkEngine: () => {
+        throw new EngineUnavailable(['wasm'])
+      },
+      loadBook: async () => emptyBook,
+      engineId: 'fake',
+    })
+
+    const errLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const state = await finish(unavailable, id)
+      expect(state).toMatchObject({
+        status: 'error',
+        message: expect.stringContaining('Lockdown Mode'),
+      })
+      expect(errLog).not.toHaveBeenCalled()
+    } finally {
+      errLog.mockRestore()
     }
   })
 })

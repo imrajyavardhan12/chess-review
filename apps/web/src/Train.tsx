@@ -19,7 +19,7 @@ import { tacticName, tacticTopic } from './insight-facts'
 import { NAMED_PIECES, isLight, reducedMotion } from './pieces'
 import { BOARDS, rememberedPlayer, usePrefs } from './prefs'
 import { moveFromText } from './puzzle-input'
-import { getPuzzleService, getReviewService, type SyncProgress } from './services'
+import { EngineUnavailable, getPuzzleService, getReviewService, type SyncProgress } from './services'
 
 const PHASE_NAMES: Record<Phase, string> = {
   opening: 'Opening',
@@ -107,7 +107,7 @@ function Session({
 }) {
   const [records, setRecords] = useState<PuzzleRecord[] | null>(null)
   const [progress, setProgress] = useState<SyncProgress | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [syncError, setSyncError] = useState<{ message: string; unavailable: boolean } | null>(null)
   // Undefined until a puzzle is ready; null once the player has been through everything that is due.
   const [chosenId, setChosenId] = useState<string | null | undefined>(undefined)
   // Moved on with each answer, so the day's count and what is due follow the clock.
@@ -124,8 +124,16 @@ function Session({
         await service.sync(player, (p) => !stale && setProgress(p), controller.signal)
         if (!stale) setRecords(await service.list(player))
       } catch (e) {
-        console.warn('Could not prepare the puzzles', e)
-        if (!stale) setFailed(true)
+        if (e instanceof EngineUnavailable) {
+          if (!stale) setSyncError({ message: e.message, unavailable: true })
+        } else {
+          console.warn('Could not prepare the puzzles', e)
+          if (!stale)
+            setSyncError({
+              message: 'Something went wrong while preparing the puzzles. Try reloading the page.',
+              unavailable: false,
+            })
+        }
       } finally {
         if (!stale) setProgress(null)
       }
@@ -174,9 +182,14 @@ function Session({
           Looking for puzzles in your games… {progress.done} of {progress.total} positions checked.
         </p>
       )}
-      {failed && (
-        <p className="muted">Something went wrong while preparing the puzzles. Try reloading the page.</p>
-      )}
+      {syncError &&
+        (syncError.unavailable ? (
+          <p className="error" role="alert">
+            {syncError.message}
+          </p>
+        ) : (
+          <p className="muted">{syncError.message}</p>
+        ))}
       {tactic !== null && (
         <p className="train-focus">
           <span>
@@ -213,7 +226,7 @@ function Session({
           </div>
         )
       ) : stats && stats.total === 0 ? (
-        searching ? null : (
+        searching || syncError?.unavailable ? null : (
           <div className="empty">
             <p>No clear puzzles in your games yet.</p>
             <p className="muted">
