@@ -78,7 +78,12 @@ reload mid-analysis resumes instead of losing work. Analyses queue and run one a
 rejects queued searches and tells the engine to `stop`. Engine failures are reported in terms a user
 can act on, and a crashed worker is replaced and its task retried once. Because a crash usually means
 memory ran short, the pool then runs with one worker fewer, and its starting size respects
-`navigator.deviceMemory`.
+`navigator.deviceMemory`. `checkCapabilities` (`apps/web/src/capabilities.ts`) blocks mounting only when
+`crypto.subtle` is missing (insecure origin, where reviews cannot be keyed). When `WebAssembly` or
+`Worker` is missing or blocked (most commonly iOS Lockdown Mode), the app still mounts so saved reviews,
+Insights, Train browsing and `#/share/` links work, shows a calm notice on Home with exact exclusion steps,
+and fails any engine-dependent action in place through `EngineUnavailable` at the engine host choke point
+without persisting pending requests.
 
 A service worker (`apps/web/sw/`, generated per build by `scripts/precache.mjs`) caches the whole build,
 so a pasted PGN can be reviewed offline. A new version waits until the user chooses to reload into it.
@@ -198,6 +203,11 @@ source pointers with the engine files.
 
 ## Known limits and next steps
 
-- The browser tests run in Chromium only; Firefox and WebKit are next.
+- **Browser support floor (derived from `dist/` and unguarded runtime APIs):** Safari / iOS 16.4+, Chrome
+  or Edge 111+, and Firefox 121+ (core reviews work from Safari 16.0 / Chrome 95 / Firefox 102 via CSP
+  `'wasm-unsafe-eval'` and `es2022` + `<dialog>.showModal()`; share links require `CompressionStream`
+  `'deflate-raw'` in Safari 16.4+ / Firefox 113+; `light-dark()` is lowered by Lightning CSS in `dist/`).
+  On iPhone and iPad, Lockdown Mode disables WebAssembly unless this site is excluded; without WebAssembly
+  the app degrades to read-only browsing of saved and shared reviews.
 
 The longer list is in [ROADMAP.md](ROADMAP.md).

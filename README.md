@@ -98,6 +98,14 @@ starting time, at most two minutes) against the rest.
 These are heuristics, not chess.com's proprietary rules, so labels differ from theirs. The rating shown in the
 Report tab is a rough estimate from average centipawn loss, not a calibrated rating.
 
+## Browser support
+
+**Safari / iOS 16.4+**, **Chrome or Edge 111+**, and **Firefox 121+** with WebAssembly, Web Workers, and
+`crypto.subtle` (HTTPS or `localhost`) enabled. Core reviews also work back to Safari 16.0 / Firefox 102
+without share links or minor hover/picker styling; on iPhone and iPad, Lockdown Mode disables WebAssembly
+unless this site is excluded (saved reviews, Insights, Train browsing and shared links still work without
+the engine).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run, where code goes, and the procedure for
