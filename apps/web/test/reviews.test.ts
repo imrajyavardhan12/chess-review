@@ -1077,8 +1077,7 @@ describe('ReviewService', () => {
       const state1 = await service.open(id1)
       const state2 = await service.open(id2)
       const parked = service.parked()
-      service.suspend()
-      host.shutdown()
+      // Simulate an OOM/Jetsam tab kill: the dead process never runs suspend() or catch.
       return { engineStarted, state1, state2, parked }
     }
 
@@ -1143,8 +1142,8 @@ describe('ReviewService', () => {
       await Promise.race([onStall, new Promise((r) => setTimeout(r, 40))])
       expect((await service.open(id)).status).toBe('running')
       expect(service.parked()).toEqual([])
-      service.suspend()
-      host.shutdown()
+      // Crash without suspend(): a real search already completed, so starts was cleared to 0.
+      expect((await store.getRequest(id))?.starts).toBe(0)
     }
 
     const { make } = setup()
@@ -1343,5 +1342,142 @@ describe('ReviewService', () => {
     expect(state).toEqual({ status: 'parked' })
     expect(engineStarted).toBe(0)
     host.shutdown()
+  })
+
+  it('parks a game ending in mate when the worker never completes a search across 2 crashes', async () => {
+    const matePgn = '[White "A"]\n[Black "B"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1'
+    const store = memoryStore()
+    const id = await reviewKey(matePgn, settingsFor('quick', 'fake'))
+    await store.putRequest({ id, pgn: matePgn, preset: 'quick', engine: 'fake', createdAt: 100 })
+
+    const crashBoot = async () => {
+      let engineStarted = 0
+      let started!: () => void
+      const onStart = new Promise<void>((r) => (started = r))
+      const host = new EngineHost(
+        async () => ({
+          analyse: () => {
+            engineStarted++
+            started()
+            return new Promise(() => undefined)
+          },
+          dispose() {},
+        }),
+        1,
+      )
+      const service = new ReviewService({
+        store,
+        engine: async () => host,
+        loadBook: async () => emptyBook,
+        engineId: 'fake',
+      })
+      await service.resumePending()
+      await Promise.race([onStart, new Promise((r) => setTimeout(r, 40))])
+      return { engineStarted, state: await service.open(id), parked: service.parked() }
+    }
+
+    // Even though the final checkmate position is scored terminally without the engine, it is not real search progress.
+    expect((await crashBoot()).state.status).toBe('running')
+    expect((await crashBoot()).state.status).toBe('running')
+    const third = await crashBoot()
+    expect(third.engineStarted).toBe(0)
+    expect(third.state).toEqual({ status: 'parked' })
+    expect(third.parked.map((p) => p.id)).toEqual([id])
+  })
+
+  it('parks a review when all-but-one positions are cached and the uncached search crashes twice', async () => {
+    const store = memoryStore()
+    const settings = settingsFor('quick', 'fake')
+    const id = await reviewKey(PGN, settings)
+    await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100 })
+
+    // Pre-populate eval cache for every position except the last one.
+    const fens = parseGame(PGN).fens
+    const uncachedFen = fens[fens.length - 1]!
+    for (const fen of fens.slice(0, -1)) {
+      const best = legalUci(fen)[0] ?? null
+      await store.putEval(`fake|${settings.hashMb}|${settings.depth}|${settings.nodes}|${fen}|`, {
+        eval: { cp: 0, mate: null },
+        best,
+        pv: best ? [best] : [],
+        depth: settings.depth,
+        nodes: settings.nodes,
+      })
+    }
+
+    const crashOnUncached = async () => {
+      let engineStarted = 0
+      let started!: () => void
+      const onStart = new Promise<void>((r) => (started = r))
+      const host = new EngineHost(
+        async () => ({
+          analyse: (req) => {
+            expect(req.fen).toBe(uncachedFen)
+            engineStarted++
+            started()
+            return new Promise(() => undefined)
+          },
+          dispose() {},
+        }),
+        1,
+      )
+      const service = new ReviewService({
+        store,
+        engine: async () => host,
+        loadBook: async () => emptyBook,
+        engineId: 'fake',
+      })
+      await service.resumePending()
+      await Promise.race([onStart, new Promise((r) => setTimeout(r, 40))])
+      return { engineStarted, state: await service.open(id), parked: service.parked() }
+    }
+
+    // Cache hits tick onProgress, but must not clear starts before a real search finishes.
+    expect((await crashOnUncached()).state.status).toBe('running')
+    expect((await crashOnUncached()).state.status).toBe('running')
+    const third = await crashOnUncached()
+    expect(third.engineStarted).toBe(0)
+    expect(third.state).toEqual({ status: 'parked' })
+    expect(third.parked.map((p) => p.id)).toEqual([id])
+  })
+
+  it('does not park a healthy review after two normal pagehide suspends before the first search finishes', async () => {
+    const store = memoryStore()
+    const id = await reviewKey(PGN, settingsFor('quick', 'fake'))
+    await store.putRequest({ id, pgn: PGN, preset: 'quick', engine: 'fake', createdAt: 100 })
+
+    for (let reload = 1; reload <= 2; reload++) {
+      let started!: () => void
+      const onStart = new Promise<void>((r) => (started = r))
+      const host = new EngineHost(
+        async () => ({
+          analyse: () => {
+            started()
+            return new Promise(() => undefined)
+          },
+          dispose() {},
+        }),
+        1,
+      )
+      const service = new ReviewService({
+        store,
+        engine: async () => host,
+        loadBook: async () => emptyBook,
+        engineId: 'fake',
+      })
+      await service.resumePending()
+      await Promise.race([onStart, new Promise((r) => setTimeout(r, 40))])
+      service.suspend()
+      host.shutdown()
+      // Let best-effort restore write flush before next reload.
+      await new Promise((r) => setTimeout(r, 20))
+    }
+
+    // Third load must still resume and finish, not park.
+    const { make } = setup()
+    const finalService = make(store)
+    await finalService.resumePending()
+    expect(finalService.parked()).toEqual([])
+    expect((await finish(finalService, id)).status).toBe('done')
   })
 })

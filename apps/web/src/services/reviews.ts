@@ -36,6 +36,7 @@ interface Job {
   state: JobState
   listeners: Set<(s: JobState) => void>
   controller: AbortController
+  restoreStarts?: () => void
 }
 
 export interface ReviewServiceDeps {
@@ -221,6 +222,7 @@ export class ReviewService {
   /** Marks the tab as unloading so worker teardown errors are ignored and pending requests stay saved. */
   suspend(): void {
     this.unloading = true
+    for (const job of this.jobs.values()) job.restoreStarts?.()
   }
 
   /** Cancels every running and waiting review. */
@@ -558,33 +560,54 @@ export class ReviewService {
       if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
         throw new AnalysisAborted()
       if (activeReq) {
-        setStarts((activeReq.starts ?? 0) + 1)
+        const preRunStarts = activeReq.starts ?? 0
+        const snapshot = activeReq
+        setStarts(preRunStarts + 1)
+        job.restoreStarts = () => {
+          job.restoreStarts = undefined
+          if (clearedStarts || this.wasInvalidated(id, launchedAt)) return
+          const restored: StoredRequest = { ...snapshot, starts: preRunStarts }
+          startsWrite = startsWrite
+            .then(() => {
+              if (clearedStarts || this.wasInvalidated(id, launchedAt)) return
+              return this.deps.store.putRequest(restored)
+            })
+            .catch(() => undefined)
+        }
         await startsWrite
       }
       if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
         throw new AnalysisAborted()
+      const onSearched = () => {
+        if (clearedStarts || job.controller.signal.aborted || this.jobs.get(id) !== job) return
+        clearedStarts = true
+        job.restoreStarts = undefined
+        setStarts(0)
+      }
       const records = await host.use((engine) =>
-        evaluatePositions(game, cachedEngine(engine, this.deps.store, engineId, settings.hashMb), settings, {
-          signal: job.controller.signal,
-          onProgress: (done, total) => {
-            if (job.controller.signal.aborted || this.jobs.get(id) !== job) return
-            if (!clearedStarts && done > 0) {
-              clearedStarts = true
-              setStarts(0)
-            }
-            if (done === 1) firstStepAt = now()
-            this.set(id, {
-              status: 'running',
-              done,
-              total,
-              etaMs: remainingMs(firstStepAt, now(), done, total),
-            })
+        evaluatePositions(
+          game,
+          cachedEngine(engine, this.deps.store, engineId, settings.hashMb, onSearched),
+          settings,
+          {
+            signal: job.controller.signal,
+            onProgress: (done, total) => {
+              if (job.controller.signal.aborted || this.jobs.get(id) !== job) return
+              if (done === 1) firstStepAt = now()
+              this.set(id, {
+                status: 'running',
+                done,
+                total,
+                etaMs: remainingMs(firstStepAt, now(), done, total),
+              })
+            },
           },
-        }),
+        ),
       )
       // An engine may finish a search that was already running when the user cancelled or the page unloaded.
       if (this.unloading || job.controller.signal.aborted || this.jobs.get(id) !== job)
         throw new AnalysisAborted()
+      job.restoreStarts = undefined
       const review = buildReview(game, records, book, settings)
       await startsWrite
       await this.deps.store.putReview({
@@ -603,6 +626,7 @@ export class ReviewService {
     }
     this.queue = this.queue.then(run).catch(async (e: unknown) => {
       if (this.unloading) return
+      job.restoreStarts = undefined
       if (e instanceof AnalysisAborted) {
         await startsWrite
         if (this.jobs.get(id) === job) {

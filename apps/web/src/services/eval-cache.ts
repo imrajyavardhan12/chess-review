@@ -15,8 +15,15 @@ export function evalCacheKey(engineId: string, hashMb: number, req: AnalyseReque
 /**
  * Wraps an `Engine` with a persistent cache of deterministic single-position evaluations.
  * Storage failures never break analysis: reads fall through and failed writes are ignored.
+ * `onSearched` runs only when a real `inner.analyse` search finishes on a cache miss.
  */
-export function cachedEngine(inner: Engine, store: EvalCacheStore, engineId: string, hashMb: number): Engine {
+export function cachedEngine(
+  inner: Engine,
+  store: EvalCacheStore,
+  engineId: string,
+  hashMb: number,
+  onSearched?: () => void,
+): Engine {
   return {
     async analyse(req: AnalyseRequest, signal?: AbortSignal): Promise<AnalyseResult> {
       if (signal?.aborted) throw new AnalysisAborted()
@@ -25,6 +32,7 @@ export function cachedEngine(inner: Engine, store: EvalCacheStore, engineId: str
       if (signal?.aborted) throw new AnalysisAborted()
       if (hit) return hit
       const result = await inner.analyse(req, signal)
+      if (!signal?.aborted) onSearched?.()
       void store.putEval(key, result).catch(() => undefined)
       return result
     },
