@@ -78,7 +78,12 @@ reload mid-analysis resumes instead of losing work. Analyses queue and run one a
 rejects queued searches and tells the engine to `stop`. Engine failures are reported in terms a user
 can act on, and a crashed worker is replaced and its task retried once. Because a crash usually means
 memory ran short, the pool then runs with one worker fewer, and its starting size respects
-`navigator.deviceMemory`.
+`navigator.deviceMemory` (capping coarse-pointer devices with unknown memory, such as iOS/iPadOS Safari,
+to one worker and fine-pointer desktops with unknown memory to four). If a pending request resumes on boot
+twice without evaluating any new positions, it is parked instead of starting engines so an out-of-memory
+tab reload cannot loop. Before mounting the app or starting workers, `checkCapabilities` verifies
+`WebAssembly`, `Worker`, and `crypto.subtle`, showing a full-page notice (including iOS Lockdown Mode
+guidance) when any are unavailable.
 
 A service worker (`apps/web/sw/`, generated per build by `scripts/precache.mjs`) caches the whole build,
 so a pasted PGN can be reviewed offline. A new version waits until the user chooses to reload into it.
@@ -198,6 +203,10 @@ source pointers with the engine files.
 
 ## Known limits and next steps
 
-- The browser tests run in Chromium only; Firefox and WebKit are next.
+- **Browser support floor (derived from `dist/` and unguarded runtime APIs):** Safari / iOS 16.4+, Chrome
+  or Edge 111+, and Firefox 121+ (core reviews work from Safari 16.0 / Chrome 95 / Firefox 102 via CSP
+  `'wasm-unsafe-eval'` and `es2022` + `<dialog>.showModal()`; share links require `CompressionStream`
+  `'deflate-raw'` in Safari 16.4+ / Firefox 113+; `light-dark()` is lowered by Lightning CSS in `dist/`).
+  WebAssembly must be enabled (iOS Lockdown Mode disables it unless the site is excluded).
 
 The longer list is in [ROADMAP.md](ROADMAP.md).
