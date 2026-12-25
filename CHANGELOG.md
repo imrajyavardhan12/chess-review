@@ -6,7 +6,12 @@ versions are the root `package.json` version. A change to the review rules also 
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- Added a quiet **Label looks wrong?** link next to each selected move's explanation that opens a
+  prefilled GitHub issue form (`label_report.yml`) with only the label, move SAN, engine best move
+  SAN, position FEN, and app/analysis versions — never the PGN, player names, ratings, links, or
+  clocks.
 
 ## 0.6.0 - 2026-12-25
 

@@ -414,6 +414,21 @@ kbd {
   align-items: center;
   gap: var(--s-2) var(--s-4);
 }
+.report-label {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.report-label:first-child {
+  margin-left: 0;
+}
+.report-label:hover {
+  color: var(--ink);
+}
 .comment > .link {
   display: block;
 }

@@ -51,6 +51,8 @@ typecheck.
   3. regenerate the fixtures with Stockfish 19 (`reference/python/README.md`) and make
      `packages/core` match; never edit a fixture by hand;
   4. explain the evidence for the change in the pull request.
+- **Label reports** (`label-report` issues opened from "Label looks wrong?") are triaged into the
+  next `pnpm label-audit` round; any rule change still goes through "Changing a rule" above.
 - **Explanations are deterministic.** No LLM or remote API, ever: everything a review says must
   follow from the engine's output and be computed on the device.
 

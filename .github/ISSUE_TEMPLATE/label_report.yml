@@ -1,0 +1,49 @@
+name: Label looks wrong
+description: Report a move whose label does not match the position.
+labels: [label-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fields below are prefilled from the single move only — no PGN, player names, ratings, or links are included.
+        You can inspect the position on a board by pasting the FEN into [lichess.org/analysis](https://lichess.org/analysis).
+  - type: input
+    id: label
+    attributes:
+      label: Label shown
+      placeholder: Brilliant
+    validations:
+      required: true
+  - type: input
+    id: move
+    attributes:
+      label: Move (SAN)
+      placeholder: Rxd4
+    validations:
+      required: true
+  - type: input
+    id: best
+    attributes:
+      label: Engine best move (SAN)
+      placeholder: Rxd4
+  - type: input
+    id: fen
+    attributes:
+      label: Position before the move (FEN)
+      description: Paste into https://lichess.org/analysis to view the position.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: App and analysis versions
+      placeholder: app 0.6.0, analysis v7
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What label would you expect, and why?
+      description: Tell us what label fits better and the chess reason behind it.
+    validations:
+      required: true
