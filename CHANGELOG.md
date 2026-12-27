@@ -6,25 +6,27 @@ versions are the root `package.json` version. A change to the review rules also 
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.6.1 - 2026-12-27
+
+No re-analysis: stored reviews keep their labels.
+
 ### Fixed
 
-- Degraded gracefully when `WebAssembly` or `Worker` is unavailable or blocked (confirmed on a real iPhone
-  where iOS Lockdown Mode disabled WebAssembly, while excluding the site reviewed a game at Standard in
-  8:43 with no worker cap): the app always mounts (blocking full-page only when `crypto.subtle` is missing
-  on an insecure origin), shows a calm notice on Home with exact Lockdown Mode exclusion steps, refuses new
-  engine actions (starting a review, live board evaluation, Train verification, accurate-engine download) in
-  place via a single `EngineUnavailable` choke point without persisting pending requests, and keeps saved
-  reviews, Insights, Train browsing, and `#/share/` links working.
-- Documented the derived browser support floor (**Safari / iOS 16.4+**, **Chrome or Edge 111+**, **Firefox
-  121+**) in `README.md` and `docs/ARCHITECTURE.md`, and added `timeout-minutes: 10` to the CI Playwright
-  install step.
+- The app now works when the browser blocks WebAssembly, as iOS Lockdown Mode does. Previously it failed
+  as soon as a review started. Now it loads normally, shows a notice on Home with the steps to exclude the
+  site from Lockdown Mode, and explains in place why a new review, live evaluation, Train check or engine
+  download can't run. Saved reviews, Insights, Train browsing and shared links keep working. Checked on a
+  real iPhone with Lockdown Mode on; with the site excluded, a Standard review finished in 8:43.
+- Documented the browser support floor (Safari / iOS 16.4+, Chrome or Edge 111+, Firefox 121+) in the
+  README and `docs/ARCHITECTURE.md`.
 
 ### Added
 
-- Added a quiet **Label looks wrong?** link next to each selected move's explanation that opens a
-  prefilled GitHub issue form (`label_report.yml`) with only the label, move SAN, engine best move
-  SAN, position FEN, and app/analysis versions — never the PGN, player names, ratings, links, or
-  clocks.
+- A quiet **Label looks wrong?** link under each move's explanation. It opens a prefilled GitHub issue
+  with only the label, the move, the engine's best move, the position (FEN) and the app and analysis
+  versions: never the PGN, player names, ratings, links or clocks.
 
 ## 0.6.0 - 2026-12-25
 
