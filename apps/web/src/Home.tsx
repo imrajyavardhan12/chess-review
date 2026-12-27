@@ -4,6 +4,7 @@ import { openReview } from './App'
 import { useAsync, useQueue } from './hooks'
 import { usePrefs } from './prefs'
 import { AppHeader } from './AppHeader'
+import { engineUnavailableDetail, missingEngineCapabilities } from './capabilities'
 import { SampleTrace } from './SampleTrace'
 import { Segmented } from './Segmented'
 import { timeControl } from './time-control'
@@ -369,12 +370,22 @@ export function Home() {
     else days.push({ key, label: dayLabel(r.game.endTime), rows: [r] })
   }
 
+  const engineMissing = missingEngineCapabilities()
   const form = { source, setSource, name, setName, busy, onSearch: search }
 
   return (
     <>
       <AppHeader active="games" />
       <main className="page home">
+        {engineMissing.length > 0 && (
+          <aside className="engine-notice" aria-label="Chess engine unavailable">
+            <p>
+              <strong>The chess engine can’t run in this browser.</strong>{' '}
+              {engineUnavailableDetail(engineMissing)}
+            </p>
+            <p className="muted">Saved reviews, Insights, Train browsing and shared links still work.</p>
+          </aside>
+        )}
         {query ? (
           <div className="games-top">
             <div>

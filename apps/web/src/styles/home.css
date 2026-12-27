@@ -3,6 +3,23 @@
   padding-bottom: var(--s-8);
 }
 
+.engine-notice {
+  margin-top: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.engine-notice p + p {
+  margin-top: var(--s-1);
+}
+.engine-notice + .hero {
+  padding-top: var(--s-5);
+}
+
 .kicker {
   margin-bottom: var(--s-4);
   color: var(--ink-2);

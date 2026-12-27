@@ -23,7 +23,7 @@ import { ERRORS, META, ORDER, evalText, isKeyMoment, isNotable } from './labels'
 import { labelReportUrl } from './labelReport'
 import { BOARDS, usePrefs } from './prefs'
 import { NAMED_PIECES, isLight, reducedMotion } from './pieces'
-import { getReviewService, type LiveEval } from './services'
+import { EngineUnavailable, getReviewService, type LiveEval } from './services'
 import { AppHeader } from './AppHeader'
 import { overlayFor } from './tactics'
 import { describePosition } from './describe'
@@ -921,7 +921,9 @@ function ExplorePanel({
       <p className="muted">Try moves on the board. They are not part of the review and are not saved.</p>
       {error !== undefined ? (
         <p className="error" role="alert">
-          The engine could not evaluate this position.
+          {error instanceof EngineUnavailable
+            ? error.message
+            : 'The engine could not evaluate this position.'}
         </p>
       ) : (
         <p className="nums explore-eval">

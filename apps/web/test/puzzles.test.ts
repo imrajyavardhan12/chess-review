@@ -9,6 +9,7 @@ import {
   type Engine,
   type PuzzleRecord,
 } from '@chessreview/core'
+import { EngineUnavailable } from '../src/capabilities'
 import { PuzzleService } from '../src/services/puzzles'
 import { memoryStore, summarize, type ReviewStore } from '../src/services/storage'
 
@@ -258,5 +259,18 @@ describe('PuzzleService', () => {
       const [r] = await service(store, engine(-100)).list('ann')
       expect(r!.perspective).toBeUndefined()
     })
+  })
+
+  it('rejects sync with EngineUnavailable when unchecked mistakes exist, while list() still serves stored puzzles', async () => {
+    const store = await setup()
+    const unavailable = new PuzzleService({
+      store,
+      engine: async () => {
+        throw new EngineUnavailable(['wasm'])
+      },
+      limits: { depth: 5, nodes: 100 },
+    })
+    await expect(unavailable.sync('Ann')).rejects.toBeInstanceOf(EngineUnavailable)
+    expect(await unavailable.list('Ann')).toEqual([])
   })
 })

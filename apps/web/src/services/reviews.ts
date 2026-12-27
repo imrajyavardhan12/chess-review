@@ -14,6 +14,7 @@ import {
   type Review,
 } from '@chessreview/core'
 import { EngineError } from '@chessreview/engine'
+import { EngineUnavailable } from '../capabilities'
 import { cachedEngine } from './eval-cache'
 import { EngineNotInstalled } from './full-engine'
 import type { EngineHost } from './engine-host'
@@ -38,6 +39,8 @@ export interface ReviewServiceDeps {
   store: ReviewStore
   /** The engine pool for an engine build. May refuse, e.g. for an engine that is not downloaded. */
   engine: (engineId: string) => Promise<EngineHost>
+  /** Optional preflight check before persisting a new request (e.g. WebAssembly/Worker availability). */
+  checkEngine?: () => void
   loadBook: () => Promise<OpeningBook>
   /** The engine build used unless another is asked for; part of every review's id. */
   engineId: string
@@ -120,6 +123,7 @@ export class ReviewService {
     )
       return id
     parseGame(pgn) // reject bad input before queueing anything
+    this.deps.checkEngine?.()
     await this.deps.store.putRequest({
       id,
       pgn,
@@ -547,7 +551,7 @@ export class ReviewService {
         }
         return
       }
-      console.error('review failed', e)
+      if (!(e instanceof EngineUnavailable)) console.error('review failed', e)
       // A game that can never be analysed must not be retried on every reload.
       if (this.jobs.get(id) === job) {
         if (e instanceof InvalidPgnError) await this.deps.store.deleteRequest(id)
@@ -559,7 +563,7 @@ export class ReviewService {
 
 function friendly(e: unknown): string {
   if (e instanceof InvalidPgnError) return `That PGN couldn’t be read: ${e.message}`
-  if (e instanceof EngineNotInstalled) return e.message
+  if (e instanceof EngineUnavailable || e instanceof EngineNotInstalled) return e.message
   if (e instanceof EngineError) {
     return `The chess engine couldn’t run in this browser (${e.message.replace(/\.$/, '')}). Try a current Chrome, Firefox or Safari, and check that no extension is blocking WebAssembly or web workers.`
   }

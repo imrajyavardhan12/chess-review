@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { assertEngineAvailable, engineUnavailableMessage, missingEngineCapabilities } from './capabilities'
 import { setPrefs } from './prefs'
-import { EngineDownloadError, fullEngine, type Progress } from './services'
+import { EngineDownloadError, EngineUnavailable, fullEngine, type Progress } from './services'
 
 const mb = (bytes: number) => `${(bytes / 1_000_000).toFixed(0)} MB`
 
@@ -33,19 +34,25 @@ export function EngineDialog({
 
   if (!fullEngine) return null
   const size = mb(fullEngine.manifest.bytes)
+  const engineMissing = missingEngineCapabilities()
 
   async function download() {
     const controller = new AbortController()
     abort.current = controller
-    setPhase({ step: 'downloading', progress: { received: 0, total: fullEngine!.manifest.bytes } })
     try {
+      assertEngineAvailable()
+      setPhase({ step: 'downloading', progress: { received: 0, total: fullEngine!.manifest.bytes } })
       await fullEngine!.install((progress) => setPhase({ step: 'downloading', progress }), controller.signal)
       setPrefs({ engine: 'accurate' })
       onChanged()
       onClose()
     } catch (e) {
       if (controller.signal.aborted) setPhase({ step: 'ask' })
-      else setPhase({ step: 'failed', message: e instanceof EngineDownloadError ? e.message : String(e) })
+      else
+        setPhase({
+          step: 'failed',
+          message: e instanceof EngineDownloadError || e instanceof EngineUnavailable ? e.message : String(e),
+        })
     }
   }
 
@@ -80,7 +87,12 @@ export function EngineDialog({
           </p>
         </div>
       )}
-      {phase.step === 'failed' && (
+      {engineMissing.length > 0 && (
+        <p className="error" role="alert">
+          {engineUnavailableMessage(engineMissing)}
+        </p>
+      )}
+      {phase.step === 'failed' && engineMissing.length === 0 && (
         <p className="error" role="alert">
           {phase.message}
         </p>
@@ -99,6 +111,10 @@ export function EngineDialog({
               Done
             </button>
           </>
+        ) : engineMissing.length > 0 ? (
+          <button className="primary" onClick={onClose}>
+            Close
+          </button>
         ) : (
           <>
             <button className="ghost" onClick={onClose}>

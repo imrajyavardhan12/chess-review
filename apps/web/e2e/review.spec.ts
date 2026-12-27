@@ -770,3 +770,121 @@ test('offers a privacy-preserving GitHub label-report link for any selected move
   expect(decodeURIComponent(queenSacHref!)).not.toMatch(/Morphy|Duke|Brunswick/i)
   expect(problems).toEqual([])
 })
+
+test('degrades cleanly without WebAssembly: Home notice, Review PGN, shared review and board without live eval', async ({
+  page,
+  browser,
+}) => {
+  const problems = watchForProblems(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('denied')) },
+      configurable: true,
+    })
+  })
+  await page.goto('/')
+  await page.getByText('Paste a PGN instead').click()
+  await page.getByLabel('PGN').fill(LEGAL)
+  await page.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(page.locator('.review')).toBeVisible()
+  await page.getByRole('button', { name: /^Bxd1/ }).click()
+  await page.getByRole('tab', { name: 'Report' }).click()
+  await page.getByRole('button', { name: 'Copy share link' }).click()
+  const shareUrl = await page.getByLabel('Share link').inputValue()
+  expect(problems).toEqual([])
+
+  const locked = await browser.newContext()
+  const lockedPage = await locked.newPage()
+  const lockedProblems = watchForProblems(lockedPage)
+  const requests = engineRequests(lockedPage)
+  await lockedPage.addInitScript(() => {
+    delete (globalThis as { WebAssembly?: unknown }).WebAssembly
+  })
+
+  // 1. Home loads with the calm Lockdown Mode notice and spawns no engine worker.
+  await lockedPage.goto('/')
+  const notice = lockedPage.locator('.engine-notice')
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText('Lockdown Mode')
+  await expect(notice).toContainText('Safari’s aA menu → Website Settings → Lockdown Mode off')
+  await expect(notice).toContainText('Excluded Safari Websites')
+  await expect(notice).toContainText('Saved reviews, Insights, Train browsing and shared links still work.')
+  expect(requests).toEqual([])
+
+  // 2. "Review PGN" shows the explanation in place and persists no pending request across reload.
+  await lockedPage.getByText('Paste a PGN instead').click()
+  await lockedPage.getByLabel('PGN').fill(OPERA)
+  await lockedPage.getByRole('button', { name: 'Review PGN' }).click()
+  await expect(lockedPage.getByRole('alert')).toContainText('Lockdown Mode')
+  await expect(lockedPage.getByRole('alert')).toContainText('Excluded Safari Websites')
+  expect(lockedPage.url()).not.toContain('#/review/')
+  expect(requests).toEqual([])
+
+  await lockedPage.reload()
+  await expect(lockedPage.locator('.engine-notice')).toBeVisible()
+  await expect(lockedPage.getByRole('alert')).toHaveCount(0)
+  await expect(lockedPage.locator('.queuebar')).toHaveCount(0)
+  const storedRequests = await lockedPage.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const req = indexedDB.open('chessreview')
+        req.onerror = () => reject(req.error ?? new Error('indexedDB open failed'))
+        req.onsuccess = () => {
+          const db = req.result
+          if (!db.objectStoreNames.contains('requests')) {
+            db.close()
+            resolve(0)
+            return
+          }
+          const tx = db.transaction('requests', 'readonly')
+          const count = tx.objectStore('requests').count()
+          count.onerror = () => reject(count.error ?? new Error('requests count failed'))
+          count.onsuccess = () => {
+            db.close()
+            resolve(count.result)
+          }
+        }
+      }),
+  )
+  expect(storedRequests).toBe(0)
+
+  // 3. A #/share/ link opens and shows the review, and the board works without live eval.
+  await lockedPage.goto(shareUrl)
+  await expect(lockedPage.locator('.review')).toBeVisible()
+  await expect(lockedPage.getByRole('heading', { level: 1 })).toHaveText('Legal vs Saint Brie')
+  await expect(lockedPage.locator('.comment')).toContainText('Allows a forced mate in 2')
+
+  await lockedPage.keyboard.press('Home')
+  await lockedPage.locator('[data-square="d2"]').click()
+  await lockedPage.locator('[data-square="d4"]').click()
+  await expect(lockedPage.getByRole('heading', { name: 'Exploring' })).toBeVisible()
+  await expect(lockedPage.getByRole('list', { name: 'Your moves' })).toHaveText('1. d4')
+  await expect(lockedPage.locator('.explore [role="alert"]')).toContainText('Lockdown Mode')
+  await expect(lockedPage.locator('.evalbar')).toHaveAttribute('aria-label', 'Evaluation unavailable')
+  await lockedPage.getByRole('button', { name: 'Back to the game' }).click()
+  await expect(lockedPage.getByRole('heading', { name: 'Exploring' })).toHaveCount(0)
+
+  // Saving the shared review and visiting Train for the player with a blunder shows the in-place explanation.
+  await lockedPage.getByRole('button', { name: 'Save to this device' }).click()
+  await expect(lockedPage).toHaveURL(/#\/review\/[a-f0-9]+/)
+  await lockedPage.goto('/#/train?u=Saint%20Brie')
+  await expect(lockedPage.getByRole('alert')).toContainText('Lockdown Mode')
+
+  expect(requests).toEqual([])
+  expect(lockedProblems).toEqual([])
+  await locked.close()
+})
+
+test('blocks full-page only when crypto.subtle is missing (insecure origin)', async ({ page }) => {
+  const problems = watchForProblems(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true })
+  })
+  await page.goto('/')
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText('This browser can’t run chessreview')
+  await expect(alert).toContainText('crypto.subtle')
+  await expect(alert).toContainText('https://')
+  expect(problems).toEqual([])
+})

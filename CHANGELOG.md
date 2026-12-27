@@ -6,6 +6,19 @@ versions are the root `package.json` version. A change to the review rules also 
 
 ## Unreleased
 
+### Fixed
+
+- Degraded gracefully when `WebAssembly` or `Worker` is unavailable or blocked (confirmed on a real iPhone
+  where iOS Lockdown Mode disabled WebAssembly, while excluding the site reviewed a game at Standard in
+  8:43 with no worker cap): the app always mounts (blocking full-page only when `crypto.subtle` is missing
+  on an insecure origin), shows a calm notice on Home with exact Lockdown Mode exclusion steps, refuses new
+  engine actions (starting a review, live board evaluation, Train verification, accurate-engine download) in
+  place via a single `EngineUnavailable` choke point without persisting pending requests, and keeps saved
+  reviews, Insights, Train browsing, and `#/share/` links working.
+- Documented the derived browser support floor (**Safari / iOS 16.4+**, **Chrome or Edge 111+**, **Firefox
+  121+**) in `README.md` and `docs/ARCHITECTURE.md`, and added `timeout-minutes: 10` to the CI Playwright
+  install step.
+
 ### Added
 
 - Added a quiet **Label looks wrong?** link next to each selected move's explanation that opens a

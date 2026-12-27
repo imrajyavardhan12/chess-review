@@ -23,7 +23,7 @@ export class LiveAnalysis {
   private cache = new Map<string, LiveEval>()
 
   constructor(
-    private host: EngineHost,
+    private host: EngineHost | (() => EngineHost),
     private size = 256,
   ) {}
 
@@ -42,7 +42,7 @@ export class LiveAnalysis {
           line: [],
           depth: 0,
         }
-      : await this.host.use(async (engine) => {
+      : await (typeof this.host === 'function' ? this.host() : this.host).use(async (engine) => {
           const r = await engine.analyse({ fen, depth: limits.depth, nodes: limits.nodes }, signal)
           return { eval: r.eval, line: r.pv, depth: r.depth }
         })

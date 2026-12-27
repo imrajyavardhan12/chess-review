@@ -100,3 +100,20 @@ test('the standard build offers no engine choice and keeps its CSP', async ({ pa
   // The full build allows exactly two more: the engine's origin and the blob: it is handed over as.
   expect((await connectSrc('/')).sort()).toEqual([...standard, 'http://127.0.0.1:4174', 'blob:'].sort())
 })
+
+test('blocks the accurate-engine download in place when WebAssembly is unavailable', async ({ page }) => {
+  const problems = watchForProblems(page)
+  const downloads: string[] = []
+  page.on('request', (r) => r.url().endsWith('.wasm') && downloads.push(r.url()))
+  await page.addInitScript(() => {
+    delete (globalThis as { WebAssembly?: unknown }).WebAssembly
+  })
+  await page.goto('/')
+  await (await engineChoice(page)).getByRole('radio', { name: /^Accurate/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Accurate engine' })
+  await expect(dialog.getByRole('alert')).toContainText('Lockdown Mode')
+  await expect(dialog.getByRole('button', { name: /^Download/ })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  expect(downloads).toEqual([])
+  expect(problems).toEqual([])
+})

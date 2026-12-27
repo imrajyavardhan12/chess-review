@@ -1,4 +1,5 @@
 import { HASH_MB, loadBook } from '@chessreview/core'
+import { assertEngineAvailable, EngineUnavailable } from '../capabilities'
 import { LiveAnalysis } from './analysis'
 import { ENGINE_ID, createEngineHost, fullEngine } from './engine'
 import type { EngineHost } from './engine-host'
@@ -73,6 +74,7 @@ function hostFor(id: string): EngineHost {
 
 /** The pool for a review's engine. The full engine must be downloaded first. */
 async function engineHost(id: string): Promise<EngineHost> {
+  assertEngineAvailable()
   if (id === FULL_ENGINE_ID && !(await fullEngine?.installed())) throw new EngineNotInstalled()
   return hostFor(id)
 }
@@ -80,7 +82,13 @@ async function engineHost(id: string): Promise<EngineHost> {
 /** The app-wide review service, created on first use. */
 export function getReviewService(): Promise<ReviewService> {
   service ??= getStore().then((store) => {
-    const s = new ReviewService({ store, engine: engineHost, loadBook, engineId: ENGINE_ID })
+    const s = new ReviewService({
+      store,
+      engine: engineHost,
+      checkEngine: assertEngineAvailable,
+      loadBook,
+      engineId: ENGINE_ID,
+    })
     // Reviews left unfinished last time (a batch, a closed tab) carry on in the background.
     void s.resumePending()
     return s
@@ -94,20 +102,21 @@ export function getPuzzleService(): Promise<PuzzleService> {
     ([s, { PuzzleService }]) =>
       new PuzzleService({
         store: s,
-        engine: (work) => hostFor(ENGINE_ID).use((e) => work(cachedEngine(e, s, ENGINE_ID, HASH_MB))),
+        engine: async (work) => hostFor(ENGINE_ID).use((e) => work(cachedEngine(e, s, ENGINE_ID, HASH_MB))),
       }),
   ))
 }
 
 /** Live evaluation for positions the user explores, on the shipped engine. */
 export function getLiveAnalysis(): LiveAnalysis {
-  return (live ??= new LiveAnalysis(hostFor(ENGINE_ID)))
+  return (live ??= new LiveAnalysis(() => hostFor(ENGINE_ID)))
 }
 
 export type { JobState } from './reviews'
 export type { LiveEval } from './analysis'
 export { ChessComError, fetchMonth, listMonths, type RemoteGame } from './chesscom'
 export { engineIdFor, fullEngine } from './engine'
+export { EngineUnavailable }
 export { EngineDownloadError, type Progress } from './full-engine'
 export { LichessError, fetchLichessGames } from './lichess'
 export type { ReviewMeta, StorageStats, StoredReview, Summary } from './storage'

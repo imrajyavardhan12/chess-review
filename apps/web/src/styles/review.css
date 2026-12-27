@@ -16,6 +16,18 @@
 .progress .bar {
   margin: var(--s-5) 0 var(--s-4);
 }
+.unsupported-list {
+  margin: var(--s-4) 0;
+  padding-left: var(--s-5);
+  line-height: 1.6;
+}
+.unsupported-list li + li {
+  margin-top: var(--s-1);
+}
+.unsupported-note {
+  margin-top: var(--s-3);
+  line-height: 1.55;
+}
 
 .title {
   margin: var(--s-5) 0 var(--s-5);
