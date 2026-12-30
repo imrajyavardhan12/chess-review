@@ -6,7 +6,13 @@ versions are the root `package.json` version. A change to the review rules also 
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- An instant sample review at `#/sample` (Kasparov vs Topalov, 1999) delivered through the existing
+  zero-engine share-token path so first-time visitors can explore a complete review immediately — offline
+  and in iOS Lockdown Mode — without waiting for Stockfish or writing to IndexedDB until saved. The home
+  page trace now shows the same game with Kasparov's three Brilliant sacrifices flagged and opens
+  `#/sample` from both the trace and an **Open this sample review** link.
 
 ## 0.6.1 - 2026-12-27
 
