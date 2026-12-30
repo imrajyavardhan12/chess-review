@@ -8,6 +8,14 @@ import { getStoreBanner, onStoreBanner } from './services'
 // Every secondary route is loaded only when opened so the landing page stays small.
 const ReviewPage = lazy(() => import('./Review').then((m) => ({ default: m.ReviewPage })))
 const SharePage = lazy(() => import('./Share').then((m) => ({ default: m.SharePage })))
+const SamplePage = lazy(async () => {
+  const [{ SharePage }, { SAMPLE_TOKEN }] = await Promise.all([import('./Share'), import('./sample-review')])
+  return {
+    default: function SampleReview({ initialPly = 0 }: { initialPly?: number }) {
+      return <SharePage token={SAMPLE_TOKEN} initialPly={initialPly} />
+    },
+  }
+})
 const InsightsPage = lazy(() => import('./Insights').then((m) => ({ default: m.InsightsPage })))
 const TrainPage = lazy(() => import('./Train').then((m) => ({ default: m.TrainPage })))
 
@@ -75,6 +83,7 @@ function parsePly(raw: string | null): number {
 //   #/                                    game list
 //   #/review/<id>[?u=<name>&ply=<n>]      one review (u = whose games, ply = move to open on)
 //   #/share/<token>[?ply=<n>]             shared review carried in the URL fragment
+//   #/sample[?ply=<n>]                    bundled sample review (Kasparov vs Topalov, 1999)
 //   #/insights                            statistics across every stored review
 //   #/train[?tactic=<kind>&p=<side>&u=<name>]  puzzles made from your own mistakes (tactic = practise only that one)
 function parse(hash: string) {
@@ -89,6 +98,13 @@ function parseShare(hash: string) {
   if (!m || !m[1]) return null
   const q = new URLSearchParams(m[2] ?? '')
   return { token: m[1], ply: parsePly(q.get('ply')) }
+}
+
+function parseSample(hash: string) {
+  const m = hash.match(/^#\/sample(?:\?(.*))?$/)
+  if (!m) return null
+  const q = new URLSearchParams(m[1] ?? '')
+  return { ply: parsePly(q.get('ply')) }
 }
 
 /** What a `#/train?tactic=<kind>&p=<side>&u=<name>` link asks for: one tactic (null for all puzzles), which side of it, and whose. */
@@ -118,6 +134,7 @@ export function App() {
   const updateReady = useUpdateReady()
   const route = parse(hash)
   const share = parseShare(hash)
+  const sample = parseSample(hash)
   return (
     <>
       {storeBanner?.kind === 'blocked' && (
@@ -154,6 +171,8 @@ export function App() {
             <TrainPage {...trainFocus(hash)} />
           ) : share ? (
             <SharePage token={share.token} initialPly={share.ply} />
+          ) : sample ? (
+            <SamplePage initialPly={sample.ply} />
           ) : route ? (
             <ReviewPage id={route.id} me={route.me} initialPly={route.ply} />
           ) : (

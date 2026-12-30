@@ -131,9 +131,16 @@
 }
 .sample-plot {
   position: relative;
+  display: block;
   height: 280px;
   background: var(--trace-bg);
   border-radius: var(--r-sm);
+  color: inherit;
+  text-decoration: none;
+}
+.sample-plot:hover {
+  outline: 2px solid var(--line-strong);
+  outline-offset: 2px;
 }
 .sample-plot svg {
   position: absolute;
@@ -204,7 +211,10 @@
   font-weight: 700;
 }
 .flag-left .flag-text {
-  transform: translateX(-80%);
+  transform: translateX(-98%);
+}
+.flag-right .flag-text {
+  transform: translateX(-15%);
 }
 /* a flag close to its neighbour sits higher, joined to its dot by a hairline */
 .flag-high .flag-text {
@@ -219,10 +229,28 @@
   height: 36px;
   background: var(--signal);
 }
-.sample-caption {
+.sample-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
   margin-top: var(--s-3);
+}
+.sample-caption {
   color: var(--ink-2);
   font-size: var(--fs-sm);
+}
+.sample-open {
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.sample-open::after {
+  content: ' →';
 }
 
 /* the list */
